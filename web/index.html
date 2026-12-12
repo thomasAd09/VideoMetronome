@@ -72,7 +72,7 @@
       <li><b>Le clic va deux fois trop vite ou trop lentement</b> : ×2 ou ÷2 à côté du BPM.</li>
     </ol>
   </details>
-  <p class="hint">
+  <p class="hint" id="keysHint">
     Le clic suit la position de la vidéo : pause, retour en arrière et changement de vitesse restent synchronisés.
     <kbd>Espace</kbd> lecture/pause · <kbd>M</kbd> métronome on/off · <kbd>T</kbd> taper les temps · <kbd>←</kbd>/<kbd>→</kbd> ±5 s ·
     Les modules ajoutent leurs propres touches (indiquées dans leurs encarts).
@@ -322,7 +322,7 @@ async function refreshSongs(selectId) {
   for (const s of SONGS) sel.add(new Option(`${s.title} — ${s.bpm} BPM`, s.id));
   const has = SONGS.length > 0;
   $("empty").hidden = has; sel.hidden = !has; $("remove").hidden = !has;
-  document.querySelector(".bar").hidden = !has; v.hidden = !has;
+  document.querySelectorAll(".bar, details.help, #keysHint").forEach(el => el.hidden = !has); v.hidden = !has;
   if (has) loadSong(selectId);
   else { song = cfg = null; v.removeAttribute("src"); v.load(); $("notes").textContent = ""; panelsLoad(null); }
 }

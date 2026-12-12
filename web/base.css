@@ -49,3 +49,4 @@ details.help { margin-top: 8px; color: #c8c9d0; font-size: 14px; }
 details.help summary { cursor: pointer; color: #9ab8ff; }
 details.help ol { margin: 8px 0 0; padding-left: 22px; }
 details.help li { margin-bottom: 6px; }
+.hint a { color: #9ab8ff; }
