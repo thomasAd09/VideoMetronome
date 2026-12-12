@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="tonalite.css">
 <link rel="stylesheet" href="boucle.css">
+<link rel="stylesheet" href="pistes.css">
 </head>
 <body>
 <main>
@@ -76,9 +77,10 @@
   <p class="hint">
     Le clic suit la position de la vidéo : pause, retour en arrière et changement de vitesse restent synchronisés.
     <kbd>Espace</kbd> lecture/pause · <kbd>M</kbd> métronome on/off · <kbd>T</kbd> taper les temps · <kbd>←</kbd>/<kbd>→</kbd> ±5 s ·
-    <kbd>A</kbd>/<kbd>B</kbd> début/fin de boucle · <kbd>L</kbd> boucle on/off · <kbd>-</kbd>/<kbd>+</kbd> vitesse ±5 %.
+    <kbd>A</kbd>/<kbd>B</kbd> début/fin de boucle · <kbd>L</kbd> boucle on/off · <kbd>-</kbd>/<kbd>+</kbd> vitesse ±5 % · <kbd>G</kbd> guitare on/off (pistes séparées).
     Si le clic semble en retard sur ton casque Bluetooth, mets un décalage négatif.
   </p>
+  <section id="stemsPanel" hidden></section>
   <section id="loopPanel" hidden></section>
   <section id="keyPanel" hidden></section>
 </main>
@@ -118,6 +120,7 @@ function loadSong(id) {
   render();
   window.keyPanel?.load(song);
   window.loopPanel?.load(song);
+  window.stemsPanel?.load(song);
 }
 
 let ctx = null, scheduled = new Set(), lastVideoTime = 0;
@@ -322,7 +325,7 @@ async function refreshSongs(selectId) {
   $("empty").hidden = has; sel.hidden = !has; $("remove").hidden = !has;
   document.querySelector(".bar").hidden = !has; v.hidden = !has;
   if (has) loadSong(selectId);
-  else { song = cfg = null; v.removeAttribute("src"); v.load(); $("notes").textContent = ""; window.keyPanel?.load(null); window.loopPanel?.load(null); }
+  else { song = cfg = null; v.removeAttribute("src"); v.load(); $("notes").textContent = ""; window.keyPanel?.load(null); window.loopPanel?.load(null); window.stemsPanel?.load(null); }
 }
 
 function status(msg, kind = "") { const el = $("addStatus"); el.textContent = msg; el.className = kind; }
@@ -367,5 +370,6 @@ refreshSongs(location.hash.slice(1)).catch(() =>
 </script>
 <script src="tonalite.js"></script>
 <script src="boucle.js"></script>
+<script src="pistes.js"></script>
 </body>
 </html>

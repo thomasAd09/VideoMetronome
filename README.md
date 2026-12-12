@@ -22,6 +22,7 @@ Sous **licence [MIT](LICENSE)** : libre à chacun de l'utiliser, le modifier et 
 - [Fonctionnalités](#fonctionnalités)
   - [🎬 Morceaux : lecteur vidéo + métronome](#-morceaux--lecteur-vidéo--métronome)
   - [🔁 Boucle A–B, ralenti et accélération progressive](#-boucle-ab-ralenti-et-accélération-progressive)
+  - [🎛 Pistes séparées par IA](#-pistes-séparées-par-ia--retirer-la-guitare)
   - [🎼 Tonalité, gammes et manche](#-tonalité-gammes-et-manche)
   - [🎸 Backing track](#-backing-track)
   - [⏱ Métronome et accordeur](#-métronome-et-accordeur)
@@ -63,6 +64,16 @@ Sous **licence [MIT](LICENSE)** : libre à chacun de l'utiliser, le modifier et 
 - **Vitesse de 25 à 150 % sans changer la hauteur**.
 - **Accélération progressive** : par exemple partir de 70 %, gagner 5 % toutes les 2 boucles, jusqu'à 100 % (tout est réglable).
 
+### 🎛 Pistes séparées par IA : retirer la guitare
+- Le vrai son du morceau est découpé par **[Demucs](https://github.com/facebookresearch/demucs)** (`htdemucs_6s`)
+  en 6 pistes : batterie, basse, chant, **guitare**, piano et reste. Le calcul se fait une seule fois par morceau,
+  en ~30 s avec une carte graphique NVIDIA (plus long au processeur).
+- **Mixeur** sous la vidéo : volume, muet et solo pour chaque piste ; bascule **son original / pistes séparées**.
+- Préréglages **Sans guitare** (pour jouer à la place du guitariste, sur le vrai son), **Guitare seule**
+  (pour relever une partie), **Sans chant**, **Tout**, et touche <kbd>G</kbd> pour couper / remettre la guitare.
+- Les pistes restent **calées sur la vidéo** : pause, saut, boucle A–B, ralenti sans changer la hauteur, décompte.
+- Facultatif : il faut installer l'IA une fois (voir [Installation](#installation)).
+
 ### 🎼 Tonalité, gammes et manche
 - **Détection de la tonalité** dans le navigateur : chromagramme (FFT), avec estimation de l'accordage
   pour les morceaux accordés un peu haut ou bas, et corrélation avec les profils Albrecht–Shanahan sur les 24 tonalités.
@@ -98,14 +109,8 @@ Page `outils.html`.
   - Corde reconnue automatiquement ou choisie, et **note de référence** jouée au double-clic.
 
 ### 🧪 En cours de test (branches)
-Ces fonctions sont terminées mais pas encore essayées en conditions réelles. Elles seront fusionnées dans `main` ensuite.
+Cette fonction est terminée mais pas encore au point en conditions réelles. Elle sera fusionnée dans `main` ensuite.
 
-- **[`separation-guitare`](../../tree/separation-guitare) : pistes séparées par IA.**
-  Le vrai son du morceau est découpé par **Demucs** (`htdemucs_6s`) en batterie, basse, chant, **guitare**,
-  piano et reste. Le calcul se fait une seule fois par morceau, en ~30 s avec une carte graphique NVIDIA.
-  - Mixeur avec volume, muet et solo par piste.
-  - Préréglages **Sans guitare**, **Guitare seule**, **Sans chant**, et touche <kbd>G</kbd>.
-  - Les pistes restent calées sur la vidéo (boucle, ralenti, décompte).
 - **[`enregistrement`](../../tree/enregistrement) : me filmer.**
   Webcam + micro, avec le traitement « visio » désactivé pour garder le son de la guitare. Vumètre, départ différé,
   morceau en fond avec son clip en incrustation.
@@ -143,6 +148,15 @@ Pensé pour **Windows + WSL (Ubuntu)** ; fonctionne aussi sous Linux.
    ```
    Le serveur tourne dans une fenêtre réduite ; la fermer arrête l'application.
 
+5. Facultatif : l'**IA de séparation des pistes** (Demucs + PyTorch, ~3 Go à télécharger,
+   rangés dans `~/.local/share/videometronome-ia/venv`). Une carte NVIDIA accélère beaucoup le calcul,
+   mais le processeur suffit :
+   ```bash
+   sudo apt install python3-venv
+   bash installer-ia.sh
+   ```
+   Puis relancer l'application.
+
 Navigateur conseillé : Chrome ou Edge (Firefox fonctionne aussi).
 
 > Les vidéos téléchargées restent dans `songs/` sur ton PC et ne sont jamais envoyées nulle part.
@@ -160,6 +174,7 @@ Navigateur conseillé : Chrome ou Edge (Firefox fonctionne aussi).
 | | <kbd>←</kbd> <kbd>→</kbd> | ±5 s |
 | | <kbd>A</kbd> <kbd>B</kbd> <kbd>L</kbd> | début de boucle, fin de boucle, boucle on / off |
 | | <kbd>-</kbd> <kbd>+</kbd> | vitesse ±5 % |
+| | <kbd>G</kbd> | guitare on / off (pistes séparées) |
 | Me filmer | <kbd>R</kbd> | lancer / arrêter l'enregistrement (<kbd>Échap</kbd> annule le départ) |
 | Montage | <kbd>Espace</kbd> | lecture / pause |
 | | <kbd>C</kbd> | couper ici |
@@ -205,7 +220,11 @@ Navigateur conseillé : Chrome ou Edge (Firefox fonctionne aussi).
 | `web/outils.html`, `web/metronome.js`, `web/accordeur.js` | métronome et accordeur |
 | `web/enregistrer.html`, `web/enregistrer.js` | se filmer et monter la prise |
 | `web/montage.js` | modèle des coupes (fonctions pures, testables) |
+| `web/pistes.js` | mixeur des pistes séparées, synchronisé sur la vidéo |
+| `separer.py` | séparation Demucs (lancée par le serveur avec le Python de l'environnement IA) |
+| `installer-ia.sh` | installe PyTorch + Demucs |
 | `prises.py` | prises reçues de la page (`prises/`), forme d'onde, export MP4 avec ffmpeg |
 | `web/*.css` | styles |
 | `songs/` | vidéos téléchargées et `songs.json` (non versionné) |
+| `stems/` | pistes séparées `<id>/<piste>.m4a` (non versionné) |
 | `prises/` | prises en attente de montage (non versionné) |
