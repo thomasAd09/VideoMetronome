@@ -3,7 +3,8 @@
 **Une application locale pour travailler la guitare sur ses morceaux préférés :** on colle un lien YouTube,
 la vidéo est téléchargée, son tempo et sa tonalité sont détectés, et on joue dessus avec un métronome
 calé sur la musique, une boucle A–B qui ralentit sans changer la hauteur, les gammes sur le manche,
-un générateur de backing tracks, un accordeur…
+un générateur de backing tracks, un accordeur, la guitare retirée du vrai son par IA,
+et de quoi se filmer en jouant…
 
 > ### 🤖 Entièrement fait avec Claude
 > **Tout le code de ce projet a été écrit par [Claude](https://claude.com/claude-code)** (Claude Code, modèle Claude Opus d'Anthropic),
@@ -26,7 +27,7 @@ Sous **licence [MIT](LICENSE)** : libre à chacun de l'utiliser, le modifier et 
   - [🎼 Tonalité, gammes et manche](#-tonalité-gammes-et-manche)
   - [🎸 Backing track](#-backing-track)
   - [⏱ Métronome et accordeur](#-métronome-et-accordeur)
-  - [🧪 En cours de test (branches)](#-en-cours-de-test-branches)
+  - [🎥 Me filmer](#-me-filmer)
 - [Installation](#installation)
 - [Raccourcis clavier](#raccourcis-clavier)
 - [Comment ça marche](#comment-ça-marche)
@@ -108,15 +109,22 @@ Page `outils.html`.
   - **La réglable** de 415 à 466 Hz.
   - Corde reconnue automatiquement ou choisie, et **note de référence** jouée au double-clic.
 
-### 🧪 En cours de test (branches)
-Cette fonction est terminée mais pas encore au point en conditions réelles. Elle sera fusionnée dans `main` ensuite.
-
-- **[`enregistrement`](../../tree/enregistrement) : me filmer.**
-  Webcam + micro, avec le traitement « visio » désactivé pour garder le son de la guitare. Vumètre, départ différé,
-  morceau en fond avec son clip en incrustation.
-  - À l'arrêt, **montage** : forme d'onde, coupes déplaçables, parties gardées ou supprimées.
-  - **Les blancs du début et de la fin sont enlevés automatiquement** ; aperçu du résultat et annulation.
-  - Export **MP4** dans `Vidéos\Guitare`, en un seul fichier ou un fichier par partie.
+### 🎥 Me filmer
+Page `enregistrer.html` : se filmer en jouant, puis garder seulement les bons passages.
+- **Webcam + micro**, avec le traitement « visio » désactivé (anti-écho, réduction de bruit, volume auto)
+  pour garder le vrai son de la guitare. Choix de la caméra, du micro et de la qualité (720p / 1080p),
+  aperçu en miroir.
+- **Vumètre** du micro, avec alerte si le son sature ou s'il est trop faible, et gain réglable.
+- **Départ différé** (3, 5 ou 10 s) pour avoir le temps de prendre sa guitare ; touche <kbd>R</kbd>.
+- **Jouer sur un morceau** : il démarre en même temps que l'enregistrement, depuis le moment choisi,
+  avec son clip en incrustation. Son du morceau mis directement dans la vidéo (idéal au casque) ou non.
+- **Montage à l'arrêt** :
+  - forme d'onde du son, pour repérer où l'on joue ;
+  - **blancs du début et de la fin enlevés automatiquement** ;
+  - coupes (<kbd>C</kbd>) déplaçables à la souris, parties gardées ou supprimées (<kbd>X</kbd>), annuler (<kbd>Ctrl</kbd>+<kbd>Z</kbd>) ;
+  - aperçu du résultat, qui saute les parties supprimées.
+- **Export MP4** (H.264 / AAC, lisible partout) dans `Vidéos\Guitare`, en un seul fichier ou un fichier par partie,
+  avec un mini fondu sonore à chaque coupe. Les prises pas encore montées sont gardées et peuvent être reprises plus tard.
 
 ---
 
