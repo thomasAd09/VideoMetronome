@@ -11,16 +11,24 @@ Sert la page (web/), les vidéos (songs/) et une petite API :
   GET    /api/separation      l'IA de séparation des pistes est-elle installée ?
   POST   /api/songs/<id>/separate  sépare les pistes (job, comme /api/add)
   DELETE /api/songs/<id>/stems     efface les pistes séparées
+  GET    /api/takes           prises filmées en attente de montage
+  POST   /api/takes           envoi d'une prise (corps = la vidéo, en-tête X-Take-Meta)
+  GET    /api/takes/<id>      une prise (durée, niveau sonore)
+  POST   /api/takes/<id>/export   {segments: [[a, b]…], mode: "separate"|"joined", name, delete} -> job
+  DELETE /api/takes/<id>      efface une prise brute
+  GET    /api/recordings      dossier où vont les vidéos ; POST /api/recordings/open l'ouvre
 """
 import argparse, glob, json, os, re, subprocess, threading, uuid
+from urllib.parse import unquote
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 import ajouter
+import prises
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-         ".css": "text/css; charset=utf-8", ".mp4": "video/mp4", ".m4a": "audio/mp4", ".json": "application/json",
+         ".css": "text/css; charset=utf-8", ".mp4": "video/mp4", ".m4a": "audio/mp4", ".webm": "video/webm", ".json": "application/json",
          ".ico": "image/x-icon", ".svg": "image/svg+xml"}
 YT = re.compile(r"^https?://([a-z0-9-]+\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com)/", re.I)
 
@@ -95,6 +103,23 @@ def run_job(jid, url, bpm):
             jobs[jid].update(state="error", message=f"Erreur inattendue : {e}")
 
 
+def run_export(jid, tid, data):
+    def log(msg, pct):
+        with jobs_lock:
+            jobs[jid].update(message=f"{msg} {pct} %", progress=pct)
+    try:
+        res = prises.export(tid, data.get("segments") or [], data.get("mode"), data.get("name"),
+                            bool(data.get("delete")), log)
+        with jobs_lock:
+            jobs[jid].update(state="done", message="Vidéo enregistrée !", progress=100, **res)
+    except (prises.TakeError, ValueError, TypeError, IndexError) as e:
+        with jobs_lock:
+            jobs[jid].update(state="error", message=str(e) or "Montage invalide")
+    except Exception as e:
+        with jobs_lock:
+            jobs[jid].update(state="error", message=f"Erreur inattendue : {e}")
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "VideoMetronome/1.0"
 
@@ -165,6 +190,8 @@ class Handler(BaseHTTPRequestHandler):
             urlpath = "/index.html"
         if urlpath.startswith("/songs/") and urlpath.endswith(".mp4"):
             base, rel = ajouter.SONGS_DIR, urlpath[len("/songs/"):]
+        elif re.match(r"^/prises/[a-f0-9]{12}\.(webm|mp4)$", urlpath):
+            base, rel = prises.TAKES_DIR, urlpath[len("/prises/"):]
         elif re.match(r"^/stems/[A-Za-z0-9_-]+/[a-z]+\.m4a$", urlpath):
             base, rel = ajouter.STEMS_DIR, urlpath[len("/stems/"):]
         else:
@@ -188,6 +215,16 @@ class Handler(BaseHTTPRequestHandler):
                                   200 if job else 404)
         if p == "/api/ping":
             return self.send_json({"ok": True})
+        if p == "/api/takes":
+            return self.send_json(prises.list_takes())
+        m = re.match(r"^/api/takes/([a-f0-9]{12})$", p)
+        if m:
+            t = prises.get_take(m.group(1))
+            if t:
+                t["default_name"] = prises.default_name(t)
+            return self.send_json(t or {"error": "Prise introuvable"}, 200 if t else 404)
+        if p == "/api/recordings":
+            return self.send_json({"folder": prises.windows_path(prises.out_dir())})
         if p == "/api/separation":
             return self.send_json({"available": ia_available()})
         full = self.static_path(p)
@@ -198,6 +235,32 @@ class Handler(BaseHTTPRequestHandler):
     do_HEAD = do_GET
 
     def do_POST(self):
+        if self.path == "/api/takes":
+            try:
+                meta = json.loads(unquote(self.headers.get("X-Take-Meta") or "{}"))
+                n = int(self.headers.get("Content-Length") or 0)
+                if not 0 < n <= 8 << 30:
+                    raise prises.TakeError("Vidéo vide ou trop grosse")
+                t = prises.save_upload(self.rfile, n, self.headers.get("Content-Type"),
+                                       meta if isinstance(meta, dict) else {})
+            except prises.TakeError as e:
+                return self.send_json({"error": str(e)}, 400)
+            except ValueError:
+                return self.send_json({"error": "Informations de la prise invalides"}, 400)
+            t["default_name"] = prises.default_name(t)
+            return self.send_json(t)
+        m = re.match(r"^/api/takes/([a-f0-9]{12})/export$", self.path)
+        if m:
+            if not prises.get_take(m.group(1)):
+                return self.send_json({"error": "Prise introuvable"}, 404)
+            data = self.read_json()
+            jid = uuid.uuid4().hex[:12]
+            with jobs_lock:
+                jobs[jid] = {"state": "running", "message": "Préparation…", "progress": 0}
+            threading.Thread(target=run_export, args=(jid, m.group(1), data), daemon=True).start()
+            return self.send_json({"job": jid})
+        if self.path == "/api/recordings/open":
+            return self.send_json({"ok": prises.open_folder()})
         m = re.match(r"^/api/songs/([A-Za-z0-9_-]+)/separate$", self.path)
         if m:
             return self.start_separation(m.group(1))
@@ -246,6 +309,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(song or {"error": "Morceau inconnu"}, 200 if song else 404)
 
     def do_DELETE(self):
+        m = re.match(r"^/api/takes/([a-f0-9]{12})$", self.path)
+        if m:
+            ok = prises.delete_take(m.group(1))
+            return self.send_json({"ok": ok}, 200 if ok else 404)
         m = re.match(r"^/api/songs/([A-Za-z0-9_-]+)/stems$", self.path)
         if m:
             with jobs_lock:
@@ -277,6 +344,10 @@ def main():
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true")
     a = ap.parse_args()
+    try:
+        prises.cleanup()
+    except OSError:
+        pass
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     url = f"http://localhost:{a.port}/"
     print(f"Vidéo + métronome : {url}")

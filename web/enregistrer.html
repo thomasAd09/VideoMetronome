@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Enregistrer — Vidéo + métronome</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="enregistrer.css">
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>Me filmer</h1>
+    <nav class="nav"><a href="/">🎬 Morceaux</a><a href="jam.html">🎸 Backing track</a><a href="outils.html">⏱ Métronome &amp; accordeur</a><a class="cur" href="enregistrer.html">🎥 Me filmer</a></nav>
+  </div>
+
+  <!-- ===================================================== enregistrement -->
+  <section id="recView">
+    <div class="rec-stage">
+      <video id="cam" autoplay muted playsinline></video>
+      <div id="camOff" class="rec-msg">
+        <button id="camStart">📷 Allumer la caméra et le micro</button>
+        <p class="hint">Le navigateur va te demander l'autorisation (une seule fois).</p>
+      </div>
+      <div id="recBadge" hidden><span class="dot"></span><b id="recTime">0:00</b></div>
+      <div id="recCount" hidden></div>
+      <div id="songPip" hidden><video id="songV" playsinline></video></div>
+    </div>
+
+    <div class="bar rec-bar">
+      <button id="recBtn" class="rec-btn" disabled title="Touche R">⏺ Enregistrer</button>
+      <div class="meter" title="Niveau du micro : reste dans le vert, évite le rouge"><span id="meterFill"></span><span id="meterPeak"></span></div>
+      <span id="meterHint" class="hint"></span>
+      <span class="sep"></span>
+      <label title="Temps pour prendre ta guitare avant que ça commence">Départ
+        <select id="delay"><option value="0">immédiat</option><option value="3">dans 3 s</option><option value="5">dans 5 s</option><option value="10">dans 10 s</option></select></label>
+    </div>
+
+    <details class="rec-set" id="songBox" open>
+      <summary>🎵 Jouer sur un morceau</summary>
+      <div class="rec-row">
+        <select id="songSel"><option value="">— aucun (juste moi) —</option></select>
+        <span id="songOpts" hidden>
+          <label title="Le morceau repart d'ici à chaque prise">Départ à <input id="songStart" type="number" min="0" step="0.5" value="0"> s</label>
+          <button class="small" id="songHere" title="Prendre la position actuelle du morceau">Position actuelle</button>
+          <label>Volume <input id="songVol" type="range" min="0" max="1" step="0.01" value="0.8"></label>
+          <label title="Le son du morceau est mis directement dans la vidéo, en plus du micro"><input id="songInRec" type="checkbox" checked> Son du morceau dans la vidéo</label>
+          <label><input id="songShow" type="checkbox" checked> Voir le clip</label>
+        </span>
+      </div>
+      <p class="hint" id="songHint" hidden>Le morceau démarre en même temps que l'enregistrement. Avec un casque, le micro ne capte que ta guitare
+        et la vidéo contient le morceau propre ; avec des enceintes, décoche « Son du morceau dans la vidéo » (le micro l'entend déjà).</p>
+    </details>
+
+    <details class="rec-set">
+      <summary>⚙ Caméra et micro</summary>
+      <div class="rec-row">
+        <label>Caméra <select id="camSel"></select></label>
+        <label>Qualité <select id="quality"><option value="720">720p</option><option value="1080">1080p</option></select></label>
+        <label><input id="mirror" type="checkbox" checked> Effet miroir à l'écran</label>
+      </div>
+      <div class="rec-row">
+        <label>Micro <select id="micSel"></select></label>
+        <label title="Volume du micro dans la vidéo">Gain <input id="micGain" type="range" min="0" max="3" step="0.05" value="1"></label>
+        <span class="hint">Le traitement « visio » du micro (anti-écho, réduction de bruit, volume auto) est désactivé : il abîme le son d'une guitare.</span>
+      </div>
+      <p class="hint">L'effet miroir ne concerne que l'aperçu : la vidéo enregistrée est à l'endroit.</p>
+    </details>
+
+    <div id="takesBox" hidden>
+      <h2>Prises à monter</h2>
+      <div id="takes"></div>
+    </div>
+    <p class="hint">
+      <kbd>R</kbd> lancer / arrêter l'enregistrement · <kbd>Échap</kbd> annuler le départ.
+      Après l'arrêt, tu choisis ce que tu gardes puis tu enregistres sur le PC
+      (dans <b id="folderName">ton dossier Vidéos</b>).
+    </p>
+    <p id="recStatus" class="hint"></p>
+  </section>
+
+  <!-- ===================================================== montage -->
+  <section id="editView" hidden>
+    <div class="ed-head">
+      <button class="small" id="edBack">← Retour à la caméra</button>
+      <h2 id="edTitle">Montage</h2>
+    </div>
+    <video id="take" playsinline></video>
+    <div class="ed-tl" id="tl">
+      <canvas id="tlCanvas"></canvas>
+    </div>
+    <div class="ed-times"><span id="edPos">0:00.0</span><span id="edSummary"></span><span id="edDur">0:00</span></div>
+
+    <div class="bar ed-bar">
+      <button id="edPlay" title="Espace">▶ Lire</button>
+      <button id="edCut" title="Touche C">✂ Couper ici</button>
+      <button id="edToggle" class="small" title="Touche X ou Suppr">🗑 Supprimer cette partie</button>
+      <button id="edAuto" class="small" title="Enlève le début et la fin où on n'entend rien (le temps de prendre la guitare…)">✨ Enlever les blancs début / fin</button>
+      <button id="edUndo" class="small" title="Ctrl+Z">↶ Annuler</button>
+      <button id="edReset" class="small">Tout garder</button>
+      <span class="sep"></span>
+      <label title="À la lecture, saute les parties supprimées pour entendre le résultat"><input id="edSkip" type="checkbox" checked> Aperçu du résultat</label>
+    </div>
+    <details class="help">
+      <summary>Comment ça marche ?</summary>
+      <ol>
+        <li>Lis ta prise et appuie sur <b>✂ Couper ici</b> (<kbd>C</kbd>) au début et à la fin de chaque passage. La prise est découpée en parties.</li>
+        <li>Clique sur une partie de la frise puis <b>🗑 Supprimer</b> (<kbd>X</kbd>) : elle devient rouge et sera enlevée. Re-clique pour la garder.
+          Un <b>double-clic</b> sur une partie la supprime / la garde directement.</li>
+        <li>Les coupes (traits blancs) se <b>déplacent à la souris</b> ; double-clic sur une coupe pour l'enlever.
+          <kbd>←</kbd>/<kbd>→</kbd> ±1 s, <kbd>,</kbd>/<kbd>.</kbd> ±0,1 s pour viser juste.</li>
+        <li>La frise montre le volume du son : les zones plates, ce sont les silences.</li>
+      </ol>
+    </details>
+
+    <div class="bar ed-save">
+      <label class="ed-name">Nom <input id="edName" type="text" maxlength="120"></label>
+      <span id="edModeBox" hidden>
+        <label><input type="radio" name="edMode" value="joined" checked> Un seul fichier (parties mises bout à bout)</label>
+        <label><input type="radio" name="edMode" value="separate"> Un fichier par partie</label>
+      </span>
+      <label title="La prise brute n'est plus utile une fois la vidéo enregistrée"><input id="edDelete" type="checkbox" checked> Effacer la prise brute ensuite</label>
+      <button id="edSave">💾 Enregistrer sur le PC</button>
+      <button class="small danger" id="edDiscard">Jeter la prise</button>
+      <span class="ed-prog" id="edProg" hidden><span></span></span>
+      <p id="edStatus" class="hint"></p>
+    </div>
+  </section>
+</main>
+<script src="montage.js"></script>
+<script src="enregistrer.js"></script>
+</body>
+</html>
