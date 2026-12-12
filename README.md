@@ -14,6 +14,8 @@ un générateur de backing tracks, un accordeur…
 
 Tout tourne sur ton PC : pas de compte, pas de serveur distant, les vidéos restent chez toi.
 
+Sous **licence [MIT](LICENSE)** : libre à chacun de l'utiliser, le modifier et le partager, en gardant la mention de la licence.
+
 ---
 
 ## Sommaire
