@@ -175,11 +175,23 @@ function beginRec() {
   if (!window.MediaRecorder) return recStatus("Ce navigateur ne sait pas enregistrer la vidéo. Utilise Chrome, Edge ou Firefox.", "err");
   const tracks = [...stream.getVideoTracks(), ...dest.stream.getAudioTracks()];
   chunks = [];
-  rec = new MediaRecorder(new MediaStream(tracks), {
-    mimeType: mime || undefined, audioBitsPerSecond: 192000,
-    videoBitsPerSecond: cfg.quality === "1080" ? 10e6 : 6e6 });
-  rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
-  rec.onstop = () => upload(new Blob(chunks, { type: rec.mimeType || mime || "video/webm" }));
+  let r;
+  try {
+    r = new MediaRecorder(new MediaStream(tracks), {
+      mimeType: mime || undefined, audioBitsPerSecond: 192000,
+      videoBitsPerSecond: cfg.quality === "1080" ? 10e6 : 6e6 });
+  } catch (e) {
+    return recStatus("Impossible de démarrer l'enregistrement : " + esc(e.message), "err");
+  }
+  // « r » et non « rec » : rec est remis à null dès l'arrêt, avant que onstop arrive
+  const mine = chunks;
+  r.ondataavailable = e => { if (e.data.size) mine.push(e.data); };
+  r.onstop = () => {
+    if (!mine.length) return recStatus("L'enregistrement est vide (aucune image reçue de la caméra).", "err");
+    upload(new Blob(mine, { type: r.mimeType || mime || "video/webm" }));
+  };
+  r.onerror = e => recStatus("Erreur pendant l'enregistrement : " + esc(e.error?.message || "inconnue"), "err");
+  rec = r;
   rec.start(1000);
   recT0 = performance.now();
   const s = curSong();
@@ -193,6 +205,7 @@ function beginRec() {
 setInterval(() => { if (rec) $("recTime").textContent = fmt((performance.now() - recT0) / 1000); }, 250);
 function stopRec() {
   const r = rec; rec = null;
+  recStatus("Finalisation de la prise…");
   r.stop();
   songV.pause(); songV.controls = true;
   $("recBadge").hidden = true; $("recTime").textContent = "0:00";
@@ -466,6 +479,10 @@ document.addEventListener("keydown", e => {
 });
 
 // =========================================================== démarrage
+// une erreur imprévue s'affiche sur la page au lieu de passer inaperçue
+const showError = msg => (!$("editView").hidden ? edStatus : recStatus)("Erreur inattendue : " + esc(msg), "err");
+addEventListener("error", e => showError(e.message));
+addEventListener("unhandledrejection", e => showError(e.reason?.message || String(e.reason)));
 // le son ne peut démarrer qu'après un premier clic sur la page (règle des navigateurs)
 document.addEventListener("pointerdown", () => { if (ctx?.state === "suspended") ctx.resume(); });
 $("mirror").checked = cfg.mirror; cam.classList.toggle("mirror", cfg.mirror);
