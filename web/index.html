@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Vidéo + métronome</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="tonalite.css">
+<link rel="stylesheet" href="boucle.css">
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>Vidéo + métronome</h1>
+    <select id="song"></select>
+    <button class="small danger" id="remove" title="Retirer ce morceau et supprimer sa vidéo">Retirer</button>
+    <nav class="nav"><a class="cur" href="/">🎬 Morceaux</a><a href="jam.html">🎸 Backing track</a><a href="outils.html">⏱ Métronome &amp; accordeur</a></nav>
+  </div>
+  <form class="add" id="addForm">
+    <input type="url" id="addUrl" placeholder="Colle un lien YouTube pour ajouter un morceau" required>
+    <label>BPM approx. <input type="number" id="addBpm" min="30" max="300" step="0.1" placeholder="auto"></label>
+    <button type="submit" id="addBtn">Télécharger et analyser</button>
+    <p id="addStatus"></p>
+  </form>
+  <p class="hint" id="empty" hidden>Aucun morceau pour l'instant : colle un lien YouTube ci-dessus.</p>
+  <div class="vwrap">
+    <video id="v" controls preload="auto"></video>
+    <div id="countOverlay" hidden></div>
+  </div>
+  <p class="hint" id="notes"></p>
+
+  <div class="bar">
+    <button id="toggle">Métronome : ON</button>
+    <div class="beats" id="beats"></div>
+    <label>BPM <input id="bpm" type="number" step="0.01" min="30" max="300"></label>
+    <span>
+      <button class="small" id="half">÷2</button>
+      <button class="small" id="double">×2</button>
+    </span>
+    <label>Temps par mesure <input id="meter" type="number" min="1" max="12" step="1"></label>
+    <label>Volume clic <input id="vol" type="range" min="0" max="1" step="0.01"></label>
+    <label title="Le métronome compte avant de lancer la vidéo, pour avoir le temps de se préparer">Décompte avant lecture
+      <select id="countIn">
+        <option value="0">aucun</option><option value="2">2 temps</option><option value="3">3 temps</option>
+        <option value="4">4 temps</option><option value="6">6 temps</option><option value="8">8 temps</option>
+      </select></label>
+    <button class="small" id="reset">Valeurs d'origine</button>
+  </div>
+  <div class="bar sync">
+    <b>Caler le métronome sur la musique</b>
+    <button id="tapSync" title="Pendant la lecture, tape sur chaque temps (touche T), en commençant sur un « 1 »">Taper les temps (T)</button>
+    <span id="tapStatus" class="hint"></span>
+    <span class="sep"></span>
+    <label title="Moment du premier temps dans la vidéo. Augmente-le si le clic est en avance sur la musique, baisse-le s'il est en retard.">
+      Décalage (ms) <input id="offset" type="number" step="5"></label>
+    <span>
+      <button class="small" data-nudge="-10" title="Clic plus tôt">−10 ms</button>
+      <button class="small" data-nudge="10" title="Clic plus tard">+10 ms</button>
+      <button class="small" id="halfBeat" title="Si les clics tombent pile entre les temps (sur les « et »)">½ temps</button>
+    </span>
+    <button class="small" id="shift" title="Les clics sont sur les temps mais l'accent (clic aigu) n'est pas sur le « 1 » : il passe au temps suivant">Accent → temps suivant</button>
+  </div>
+  <details class="help">
+    <summary>Le clic ne tombe pas avec la musique ?</summary>
+    <ol>
+      <li><b>Le plus simple :</b> lance la vidéo et appuie sur <kbd>T</kbd> en rythme sur 4 à 8 temps,
+        <b>en commençant sur un « 1 »</b> (le début d'une mesure, souvent là où tombe la grosse caisse ou un changement d'accord).
+        Le métronome se cale sur tes appuis : le moment des clics <i>et</i> la place de l'accent.</li>
+      <li><b>Les clics tombent entre les temps</b> (sur les « et ») : clique sur <b>½ temps</b>.
+        S'ils sont juste un peu en avance ou en retard, ajuste avec <b>−10 / +10 ms</b>.</li>
+      <li><b>Les clics sont bien sur les temps, mais le clic aigu (l'accent) n'est pas sur le « 1 »</b> :
+        clique sur <b>Accent → temps suivant</b> jusqu'à ce qu'il le soit. Ce bouton ne déplace pas les clics dans le temps,
+        il choisit seulement lequel des 4 clics est le « 1 » (aigu). Les pastilles montrent le « 1 » en orange.</li>
+      <li><b>Le clic va deux fois trop vite ou trop lentement</b> : ×2 ou ÷2 à côté du BPM.</li>
+    </ol>
+  </details>
+  <p class="hint">
+    Le clic suit la position de la vidéo : pause, retour en arrière et changement de vitesse restent synchronisés.
+    <kbd>Espace</kbd> lecture/pause · <kbd>M</kbd> métronome on/off · <kbd>T</kbd> taper les temps · <kbd>←</kbd>/<kbd>→</kbd> ±5 s ·
+    <kbd>A</kbd>/<kbd>B</kbd> début/fin de boucle · <kbd>L</kbd> boucle on/off · <kbd>-</kbd>/<kbd>+</kbd> vitesse ±5 %.
+    Si le clic semble en retard sur ton casque Bluetooth, mets un décalage négatif.
+  </p>
+  <section id="loopPanel" hidden></section>
+  <section id="keyPanel" hidden></section>
+</main>
+
+<script>
+// the song list comes from serveur.py: [{id, title, file, bpm, offset, notes}, ...]
+let SONGS = [];
+const $ = id => document.getElementById(id);
+const v = $("v");
+
+// global settings (volume, on/off) + per-song settings (bpm, offset, meter, accent)
+const GKEY = "metronome-video-global", SKEY = id => "metronome-video-song-" + id;
+const global = { vol: 0.6, on: true, countIn: 0, ...JSON.parse(localStorage.getItem(GKEY) || "{}") };
+let song = null, DEFAULTS = null, cfg = null;
+
+function save() {
+  Object.assign(global, { vol: cfg.vol, on: cfg.on, countIn: cfg.countIn });
+  localStorage.setItem(GKEY, JSON.stringify(global));
+  const { bpm, offset, meter, accent } = cfg;
+  localStorage.setItem(SKEY(song.id), JSON.stringify({ bpm, offset, meter, accent }));
+}
+
+function loadSong(id) {
+  song = SONGS.find(s => s.id === id) || SONGS[SONGS.length - 1];
+  if (!song) return;
+  DEFAULTS = { bpm: song.bpm, offset: song.offset, meter: 4, accent: 0, vol: 0.6, on: true, countIn: 0 };
+  cfg = { ...DEFAULTS, ...global, ...JSON.parse(localStorage.getItem(SKEY(song.id)) || "{}") };
+  $("song").value = song.id;
+  history.replaceState(null, "", "#" + song.id);
+  v.src = song.file;
+  scheduled.clear(); cancelCountIn(); taps.length = 0; $("tapStatus").textContent = "";
+  const fmt = s => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  $("notes").textContent = (song.notes || []).length
+    ? "⚠ Passages hors grille (le clic peut y sembler décalé) : " +
+      song.notes.map(n => `${fmt(n.from)}–${fmt(n.to)} (${n.shift_ms > 0 ? "+" : ""}${n.shift_ms} ms)`).join(", ")
+    : "";
+  render();
+  window.keyPanel?.load(song);
+  window.loopPanel?.load(song);
+}
+
+let ctx = null, scheduled = new Set(), lastVideoTime = 0;
+const pending = new Set();  // clicks already handed to Web Audio, cancelled on a jump
+function resetClicks() {
+  scheduled.clear();
+  for (const o of pending) { try { o.stop(); } catch {} }
+  pending.clear();
+}
+
+function ensureCtx() {
+  if (!ctx) ctx = new AudioContext();
+  if (ctx.state === "suspended") ctx.resume();
+}
+
+function beatIndexAt(t) { return (t - cfg.offset / 1000) * cfg.bpm / 60; }
+function beatTime(i)    { return cfg.offset / 1000 + i * 60 / cfg.bpm; }
+function isAccent(i)    { return ((i - cfg.accent) % cfg.meter + cfg.meter) % cfg.meter === 0; }
+
+function click(when, accent) {
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.value = accent ? 1760 : 1100;
+  g.gain.setValueAtTime(0, when);
+  g.gain.linearRampToValueAtTime(cfg.vol * (accent ? 1 : 0.7), when + 0.002);
+  g.gain.exponentialRampToValueAtTime(0.0001, when + 0.05);
+  o.connect(g).connect(ctx.destination);
+  o.start(when); o.stop(when + 0.06);
+  pending.add(o); o.onended = () => pending.delete(o);
+  return o;
+}
+
+const LOOKAHEAD = 0.12; // seconds of video time scheduled ahead
+function tick() {
+  const t = v.currentTime;
+  // a jump backwards or a big jump forward means a seek: forget what was planned
+  if (t < lastVideoTime - 0.05 || t > lastVideoTime + 1) resetClicks();
+  lastVideoTime = t;
+  if (cfg && cfg.on && ctx && !v.paused && !v.seeking) {
+    const rate = v.playbackRate;
+    const first = Math.ceil(beatIndexAt(t));
+    const last = Math.floor(beatIndexAt(t + LOOKAHEAD * rate));
+    for (let i = first; i <= last; i++) {
+      if (beatTime(i) < 0 || scheduled.has(i)) continue;
+      const loopEnd = window.loopPanel?.end();          // no click past B: the loop jumps back
+      if (loopEnd != null && t < loopEnd && beatTime(i) >= loopEnd - 0.01) continue;
+      scheduled.add(i);
+      const delay = (beatTime(i) - t) / rate;
+      click(ctx.currentTime + delay, isAccent(i));
+      setTimeout(() => flash(i), delay * 1000);
+    }
+    if (scheduled.size > 64) scheduled = new Set([...scheduled].filter(i => i >= first - 4));
+  }
+}
+setInterval(tick, 25);
+
+const dots = [];
+function buildDots() {
+  const box = $("beats"); box.innerHTML = ""; dots.length = 0;
+  for (let k = 0; k < cfg.meter; k++) {
+    const d = document.createElement("div"); d.className = "beat"; box.appendChild(d); dots.push(d);
+  }
+}
+function flash(i) {
+  const k = ((i - cfg.accent) % cfg.meter + cfg.meter) % cfg.meter;
+  const d = dots[k]; if (!d) return;
+  d.classList.add("on"); d.classList.toggle("accent", k === 0);
+  setTimeout(() => d.classList.remove("on"), 110);
+}
+
+function render() {
+  $("bpm").value = cfg.bpm; $("offset").value = cfg.offset; $("meter").value = cfg.meter;
+  $("vol").value = cfg.vol;
+  $("countIn").value = String(cfg.countIn || 0);
+  $("toggle").textContent = "Métronome : " + (cfg.on ? "ON" : "OFF");
+  $("toggle").classList.toggle("off", !cfg.on);
+  buildDots();
+}
+function update(k, val) { cfg[k] = val; resetClicks(); save(); render(); }
+
+$("bpm").onchange    = e => update("bpm", parseFloat(e.target.value) || DEFAULTS.bpm);
+$("offset").onchange = e => update("offset", parseFloat(e.target.value) || 0);
+$("meter").onchange  = e => update("meter", Math.max(1, parseInt(e.target.value) || 4));
+$("vol").oninput     = e => { cfg.vol = parseFloat(e.target.value); save(); };
+$("shift").onclick   = () => update("accent", (cfg.accent + 1) % cfg.meter);
+$("toggle").onclick  = () => { ensureCtx(); update("on", !cfg.on); };
+$("reset").onclick   = () => { cfg = { ...DEFAULTS, vol: cfg.vol, on: cfg.on, countIn: cfg.countIn }; resetClicks(); save(); render(); };
+$("countIn").onchange = e => { cfg.countIn = +e.target.value; save(); e.target.blur(); };
+$("halfBeat").onclick = () => update("offset", Math.round((cfg.offset + 30000 / cfg.bpm) % (60000 / cfg.bpm)));
+$("tapSync").onclick = e => { tapBeat(); e.currentTarget.blur(); };
+document.querySelectorAll("[data-nudge]").forEach(b =>
+  b.onclick = () => update("offset", cfg.offset + parseFloat(b.dataset.nudge)));
+
+$("half").onclick    = () => update("bpm", Math.round(cfg.bpm * 50) / 100);
+$("double").onclick  = () => update("bpm", Math.round(cfg.bpm * 200) / 100);
+$("song").onchange   = e => { v.pause(); loadSong(e.target.value); e.target.blur(); };
+v.addEventListener("play", () => {
+  ensureCtx();
+  if (allowPlay) { allowPlay = false; return; }      // lancement voulu par le décompte
+  if (countIn) { v.pause(); return; }               // décompte déjà en cours
+  if (cfg && cfg.countIn > 0) { v.pause(); startCountIn(); }
+});
+v.addEventListener("seeking", resetClicks);
+v.addEventListener("ratechange", resetClicks);
+
+document.addEventListener("keydown", e => {
+  if (["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
+  if (e.code === "Space") {
+    if (e.target === v) return; // the video's own controls already handle it
+    e.preventDefault(); if (e.target.blur) e.target.blur(); ensureCtx();
+    if (countIn) cancelCountIn(); else v.paused ? v.play() : v.pause();
+  }
+  if (!cfg) return;
+  else if (e.key === "t" || e.key === "T") tapBeat();
+  else if (e.key === "m" || e.key === "M") { ensureCtx(); update("on", !cfg.on); }
+  else if (e.key === "ArrowLeft")  { v.currentTime = Math.max(0, v.currentTime - 5); }
+  else if (e.key === "ArrowRight") { v.currentTime += 5; }
+});
+
+// ---------------------------------------------------------------- décompte
+// N clics au tempo du morceau, puis la vidéo démarre pile pour que son prochain temps
+// tombe là où aurait sonné le clic suivant.
+let countIn = null, allowPlay = false;
+function cancelCountIn() {
+  if (!countIn) return;
+  countIn.timers.forEach(clearTimeout);
+  countIn.oscs.forEach(o => { try { o.stop(); } catch {} });
+  countIn = null;
+  $("countOverlay").hidden = true;
+}
+async function startCountIn() {
+  const me = countIn = { timers: [], oscs: [] };
+  const a = window.loopPanel?.startPoint?.();      // boucle active : on part du point A
+  if (a != null && Math.abs(v.currentTime - a) > 0.01) {
+    v.currentTime = a;
+    await new Promise(r => v.addEventListener("seeked", r, { once: true }));
+    if (countIn !== me) return;
+  }
+  resetClicks();
+  const rate = v.playbackRate, per = 60 / cfg.bpm / rate;          // secondes réelles par temps
+  const t0 = v.currentTime;
+  const next = Math.ceil(beatIndexAt(t0) - 1e-3);                  // prochain temps de la vidéo
+  const lead = (beatTime(next) - t0) / rate;                        // vidéo → ce temps (secondes réelles)
+  const n = cfg.countIn, T0 = ctx.currentTime + 0.12;
+  for (let k = 0; k < n; k++) {
+    const beat = next - n + k, when = T0 + k * per;
+    const o = click(when, isAccent(beat)); pending.delete(o); me.oscs.push(o);
+    me.timers.push(setTimeout(() => {
+      const ov = $("countOverlay"); ov.hidden = false; ov.textContent = n - k; flash(beat);
+    }, (when - ctx.currentTime) * 1000));
+  }
+  const startAt = T0 + n * per - lead;
+  me.timers.push(setTimeout(() => {
+    if (countIn !== me) return;
+    countIn = null; allowPlay = true;
+    v.play();
+  }, Math.max(0, (startAt - ctx.currentTime) * 1000)));
+  me.timers.push(setTimeout(() => { if (countIn === null) $("countOverlay").hidden = true; }, (T0 + n * per - ctx.currentTime) * 1000 + 150));
+  return { next, lead, T0, startAt, per };
+}
+
+// ------------------------------------------------------------ calage au tap
+// Tape sur les temps pendant la lecture en commençant sur un « 1 » : le décalage
+// suit la moyenne (circulaire) de tes appuis et le premier appui devient le « 1 ».
+const taps = [];
+let tapIdle = null;
+function tapBeat(at = v.currentTime) {
+  if (!cfg) return;
+  const st = $("tapStatus");
+  if (v.paused) { st.textContent = "Lance la vidéo, puis tape sur les temps."; return; }
+  const per = 60 / cfg.bpm;
+  if (taps.length && (at - taps.at(-1) > 2.5 * per || at < taps.at(-1))) taps.length = 0;   // nouvelle série
+  taps.push(at);
+  clearTimeout(tapIdle);
+  tapIdle = setTimeout(() => { taps.length = 0; }, 3000);
+  if (taps.length < 4) { st.textContent = `Continue… ${taps.length}/4 (commence sur un « 1 »)`; return; }
+  const r = calibrateFromTaps(taps, cfg.bpm, cfg.meter);
+  cfg.offset = r.offset; cfg.accent = r.accent; resetClicks(); save(); render();
+  st.textContent = `Calé sur ${taps.length} appuis : décalage ${r.offset} ms, « 1 » placé sur ton 1er appui` +
+    (r.spread > 60 ? ` · appuis irréguliers (±${r.spread} ms), continue un peu` : ` · précision ±${r.spread} ms`) +
+    (Math.abs(r.tappedBpm / cfg.bpm - 2) < 0.15 ? " · tu tapes 2× plus vite que le BPM : essaie ×2"
+     : Math.abs(r.tappedBpm / cfg.bpm - 0.5) < 0.08 ? " · tu tapes 2× moins vite que le BPM : essaie ÷2" : "");
+}
+function calibrateFromTaps(times, bpm, meter) {
+  const per = 60 / bpm;
+  let cs = 0, sn = 0;
+  for (const t of times) { const a = 2 * Math.PI * (t / per); cs += Math.cos(a); sn += Math.sin(a); }
+  const R = Math.hypot(cs, sn) / times.length;
+  let phase = Math.atan2(sn, cs) / (2 * Math.PI) * per;      // en secondes, dans ]-per/2, per/2]
+  if (phase < 0) phase += per;
+  const idx = Math.round((times[0] - phase) / per);
+  const accent = ((idx % meter) + meter) % meter;
+  const spread = Math.round(Math.sqrt(Math.max(0, -2 * Math.log(Math.max(R, 1e-6)))) * per / (2 * Math.PI) * 1000);
+  const tappedBpm = 60 * (times.length - 1) / (times.at(-1) - times[0]);
+  return { offset: Math.round(phase * 1000), accent, spread, tappedBpm };
+}
+
+async function refreshSongs(selectId) {
+  SONGS = await (await fetch("/api/songs")).json();
+  const sel = $("song"); sel.innerHTML = "";
+  for (const s of SONGS) sel.add(new Option(`${s.title} — ${s.bpm} BPM`, s.id));
+  const has = SONGS.length > 0;
+  $("empty").hidden = has; sel.hidden = !has; $("remove").hidden = !has;
+  document.querySelector(".bar").hidden = !has; v.hidden = !has;
+  if (has) loadSong(selectId);
+  else { song = cfg = null; v.removeAttribute("src"); v.load(); $("notes").textContent = ""; window.keyPanel?.load(null); window.loopPanel?.load(null); }
+}
+
+function status(msg, kind = "") { const el = $("addStatus"); el.textContent = msg; el.className = kind; }
+
+$("addForm").onsubmit = async e => {
+  e.preventDefault();
+  const btn = $("addBtn"); btn.disabled = true;
+  status("Envoi…");
+  try {
+    const r = await fetch("/api/add", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: $("addUrl").value, bpm: $("addBpm").value }) });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || "Erreur");
+    while (true) {
+      await new Promise(res => setTimeout(res, 700));
+      const job = await (await fetch("/api/job/" + data.job)).json();
+      if (job.state === "running") { status(job.message); continue; }
+      if (job.state === "error") throw new Error(job.message);
+      status(`Ajouté : ${job.song.title} — ${job.song.bpm} BPM`, "ok");
+      $("addUrl").value = ""; $("addBpm").value = "";
+      v.pause();
+      localStorage.removeItem(SKEY(job.song.id)); // nouvelle analyse : on repart de ses valeurs
+      await refreshSongs(job.song.id);
+      break;
+    }
+  } catch (err) {
+    status(err.message === "Failed to fetch"
+      ? "Le serveur ne répond pas : relance l'application depuis le raccourci du bureau." : err.message, "err");
+  } finally { btn.disabled = false; }
+};
+
+$("remove").onclick = async () => {
+  if (!song || !confirm(`Retirer « ${song.title} » et supprimer sa vidéo ?`)) return;
+  v.pause();
+  await fetch("/api/songs/" + encodeURIComponent(song.id), { method: "DELETE" });
+  localStorage.removeItem(SKEY(song.id));
+  await refreshSongs();
+};
+
+refreshSongs(location.hash.slice(1)).catch(() =>
+  status("Le serveur ne répond pas : ouvre l'application depuis le raccourci du bureau.", "err"));
+</script>
+<script src="tonalite.js"></script>
+<script src="boucle.js"></script>
+</body>
+</html>

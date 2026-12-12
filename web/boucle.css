@@ -1,0 +1,23 @@
+#loopPanel { margin-top: 14px; padding: 14px 16px; background: #1e2026; border-radius: 8px; }
+#loopPanel h2 { font-size: 16px; margin: 0 6px 0 0; }
+#loopPanel h3 { font-size: 14px; margin: 0; font-weight: 600; }
+.lp-row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 10px; }
+.lp-row:first-child { margin-top: 0; }
+.lp-point { display: inline-flex; align-items: center; gap: 4px; }
+.lp-point b { min-width: 54px; text-align: center; font-variant-numeric: tabular-nums; }
+.lp-n { padding: 2px 8px; }
+#loopPanel input[type=range] { width: 220px; }
+#loopPanel input[type=number] { width: 58px; }
+#lpRateVal { min-width: 44px; font-variant-numeric: tabular-nums; }
+button:disabled { opacity: .45; cursor: default; }
+.lp-track { position: relative; height: 22px; margin-top: 12px; background: #2a2d35; border-radius: 5px;
+            cursor: pointer; overflow: hidden; }
+.lp-region { position: absolute; top: 0; bottom: 0; background: rgba(47,111,237,.55);
+             border-left: 2px solid #9ab8ff; border-right: 2px solid #9ab8ff; }
+.lp-region.off { background: rgba(154,156,166,.3); border-color: #9a9ca6; }
+.lp-warn { position: absolute; bottom: 0; height: 4px; background: #c9a24a; opacity: .8; }
+.lp-head { position: absolute; top: 0; bottom: 0; width: 2px; background: #ff8a5c; pointer-events: none; }
+.lp-saved:empty { display: none; }
+.lp-chip { display: inline-flex; }
+.lp-chip button:first-child { border-radius: 6px 0 0 6px; }
+.lp-x { border-radius: 0 6px 6px 0; padding: 4px 8px; color: #ff9a9a; }

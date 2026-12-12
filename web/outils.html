@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Métronome & accordeur</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  .card { margin-top: 14px; padding: 16px 18px; background: #1e2026; border-radius: 8px; }
+  .card h2 { font-size: 16px; margin: 0 0 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+  .row + .row { margin-top: 12px; }
+  .muted { color: #9a9ca6; font-size: 13px; }
+  input[type=number] { width: 62px; }
+
+  /* métronome */
+  .mt-tempo { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  #mtBpm { font-size: 56px; font-weight: 700; min-width: 110px; text-align: center; font-variant-numeric: tabular-nums; line-height: 1; }
+  .mt-tempo .unit { display: flex; flex-direction: column; color: #9a9ca6; font-size: 13px; }
+  #mtSlider { width: 280px; }
+  #mtPlay { min-width: 130px; font-size: 16px; }
+  #mtDots { display: flex; gap: 10px; flex-wrap: wrap; margin: 16px 0 6px; }
+  .mt-beat { width: 46px; height: 46px; border-radius: 50%; padding: 0; font-weight: 700; font-size: 15px;
+             background: #2a2d35; color: #9a9ca6; border: 3px solid #3a3e48; transition: background .05s; }
+  .mt-beat.lvl2 { border-color: #ff8a5c; color: #ffb89c; }
+  .mt-beat.lvl0 { opacity: .35; border-style: dashed; }
+  .mt-beat.on { background: #9ab8ff; color: #10131a; }
+  .mt-beat.lvl2.on { background: #ff8a5c; }
+  .mt-beat.on.ghost { background: #4a4d58; color: #e8e8ec; }
+  #mtState { min-height: 20px; }
+  #mtTime { font-variant-numeric: tabular-nums; }
+
+  /* accordeur */
+  .tn-main { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+  .tn-gauge { position: relative; width: 300px; height: 160px; }
+  .tn-gauge svg { width: 100%; height: 100%; }
+  .tn-needle { position: absolute; left: 149px; bottom: 10px; width: 3px; height: 128px; border-radius: 2px;
+               transform-origin: 50% 100%; transition: transform .12s ease-out, background .1s; background: #5a5d66; }
+  .tn-needle.ok { background: #5fd38a; } .tn-needle.close { background: #e6c35a; } .tn-needle.far { background: #ff8a5c; }
+  .tn-read { min-width: 220px; }
+  #tnNote { font-size: 64px; font-weight: 700; line-height: 1; }
+  #tnCents { font-size: 18px; font-variant-numeric: tabular-nums; }
+  #tnHint { font-size: 18px; margin-top: 6px; min-height: 26px; }
+  #tnStrings { display: flex; gap: 6px; flex-wrap: wrap; }
+  #tnStrings button { display: flex; flex-direction: column; align-items: center; min-width: 54px; line-height: 1.15; }
+  #tnStrings small { color: #9a9ca6; font-size: 11px; }
+  #tnStrings .sel { background: #2f6fed; } #tnStrings .sel small { color: #dfe7ff; }
+  #tnStrings .near { outline: 2px solid #5fd38a; }
+  .tn-level { width: 160px; height: 6px; background: #2a2d35; border-radius: 3px; overflow: hidden; }
+  #tnLevel { height: 100%; width: 0; background: #5fd38a; transition: width .05s; }
+  #tnMsg { color: #e6c35a; }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>Métronome & accordeur</h1>
+    <nav class="nav"><a href="/">🎬 Morceaux</a><a href="jam.html">🎸 Backing track</a><a class="cur" href="outils.html">⏱ Métronome & accordeur</a></nav>
+  </div>
+
+  <section class="card" id="metroCard">
+    <h2>Métronome</h2>
+    <div class="mt-tempo">
+      <button class="small" data-bpm="-5">−5</button><button class="small" data-bpm="-1">−1</button>
+      <div id="mtBpm">90</div>
+      <div class="unit"><b>BPM</b><span id="mtName"></span></div>
+      <button class="small" data-bpm="1">+1</button><button class="small" data-bpm="5">+5</button>
+      <input type="range" id="mtSlider" min="30" max="300" step="1">
+      <button class="small" id="mtTap" title="Tape 3 ou 4 fois au tempo voulu">Tap</button>
+      <button id="mtPlay">▶ Démarrer</button>
+    </div>
+    <div id="mtDots"></div>
+    <div class="row"><span id="mtState" class="muted"></span><span class="muted">· temps de travail <b id="mtTime">0:00</b></span></div>
+    <div class="row">
+      <label>Temps par mesure <input type="number" id="mtBeats" min="1" max="12"></label>
+      <label>Subdivision <select id="mtSub"></select></label>
+      <label>Son <select id="mtSound"><option value="bip">Bip</option><option value="bois">Bois</option></select></label>
+      <label>Volume <input type="range" id="mtVol" min="0" max="1" step="0.01"></label>
+      <label><input type="checkbox" id="mtCount"> Décompte d'une mesure</label>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="mtGap"> <b>Mesures muettes</b></label>
+      <label>jouer <input type="number" id="mtGapPlay" min="1" max="16"> mesure(s), puis couper</label>
+      <label><input type="number" id="mtGapMute" min="1" max="16"> mesure(s)</label>
+      <span class="muted">Pour vérifier que tu tiens le tempo tout seul.</span>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="mtTr"> <b>Accélération</b></label>
+      <label>+<input type="number" id="mtTrStep" min="1" max="20"> BPM</label>
+      <label>toutes les <input type="number" id="mtTrEvery" min="1" max="64"> mesures</label>
+      <label>jusqu'à <input type="number" id="mtTrTarget" min="30" max="300"> BPM</label>
+    </div>
+    <p class="hint">Clique sur un temps pour changer son accent : accentué (orange) → normal → muet.
+      <kbd>Espace</kbd> démarrer/arrêter · <kbd>↑</kbd>/<kbd>↓</kbd> ±1 BPM, avec <kbd>Maj</kbd> ±5.</p>
+  </section>
+
+  <section class="card" id="tunerCard">
+    <h2>Accordeur</h2>
+    <div class="row">
+      <button id="tnMic">🎤 Activer le micro</button>
+      <div class="tn-level" title="Niveau du micro"><div id="tnLevel"></div></div>
+      <label>Accordage <select id="tnTuning"></select></label>
+      <label title="Fréquence du La de référence ; à changer si un morceau est accordé un peu haut ou bas">
+        La = <input type="number" id="tnA4" min="415" max="466" step="1"> Hz</label>
+    </div>
+    <div class="tn-main">
+      <div class="tn-gauge">
+        <svg viewBox="0 0 300 160" aria-hidden="true">
+          <path d="M 22 150 A 128 128 0 0 1 278 150" fill="none" stroke="#2a2d35" stroke-width="14"/>
+          <path d="M 134 23 A 128 128 0 0 1 166 23" fill="none" stroke="#5fd38a" stroke-width="14"/>
+          <text x="20" y="158" fill="#9a9ca6" font-size="12">−50</text>
+          <text x="142" y="14" fill="#9a9ca6" font-size="12">0</text>
+          <text x="258" y="158" fill="#9a9ca6" font-size="12">+50</text>
+        </svg>
+        <div class="tn-needle idle" id="tnNeedle"></div>
+      </div>
+      <div class="tn-read">
+        <div id="tnNote">–</div>
+        <div id="tnCents"></div>
+        <div class="muted" id="tnHz"></div>
+        <div id="tnHint"></div>
+      </div>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <div id="tnStrings"></div>
+      <button class="small" id="tnRef" title="Joue la note de la corde choisie (ou du Mi grave en auto)">🔊 Note de référence</button>
+    </div>
+    <p class="hint" id="tnMsg"></p>
+    <p class="hint">En <b>Auto</b>, l'accordeur reconnaît la corde jouée. Choisis une corde pour forcer la cible
+      (utile quand une corde est très désaccordée). Double-clic sur une corde pour l'entendre.</p>
+  </section>
+</main>
+<script src="metronome.js"></script>
+<script src="accordeur.js"></script>
+</body>
+</html>

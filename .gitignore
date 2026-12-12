@@ -1,0 +1,8 @@
+# vidéos téléchargées et données personnelles
+songs/
+# pistes séparées et modèles d'IA
+stems/
+.venv/
+__pycache__/
+*.pyc
+*.tmp
