@@ -8,8 +8,11 @@ Sert la page (web/), les vidéos (songs/) et une petite API :
   GET    /api/job/<id>        état d'un ajout en cours
   PATCH  /api/songs/<id>/key  enregistre la tonalité {"root": 0-11, "mode": "major"|"minor", ...}
   DELETE /api/songs/<id>      retire un morceau
+  GET    /api/separation      l'IA de séparation des pistes est-elle installée ?
+  POST   /api/songs/<id>/separate  sépare les pistes (job, comme /api/add)
+  DELETE /api/songs/<id>/stems     efface les pistes séparées
 """
-import argparse, json, os, re, subprocess, threading, uuid
+import argparse, glob, json, os, re, subprocess, threading, uuid
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 import ajouter
@@ -17,11 +20,63 @@ import ajouter
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-         ".css": "text/css; charset=utf-8", ".mp4": "video/mp4", ".json": "application/json",
+         ".css": "text/css; charset=utf-8", ".mp4": "video/mp4", ".m4a": "audio/mp4", ".json": "application/json",
          ".ico": "image/x-icon", ".svg": "image/svg+xml"}
 YT = re.compile(r"^https?://([a-z0-9-]+\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com)/", re.I)
 
 jobs, jobs_lock = {}, threading.Lock()
+
+# --- IA de séparation des pistes (Demucs, installée par installer-ia.sh) ------------
+VENV = os.environ.get("VM_VENV", os.path.expanduser("~/.local/share/videometronome-ia/venv"))
+VENV_PY = os.path.join(VENV, "bin", "python")
+gpu_lock = threading.Lock()       # une séparation à la fois : la carte graphique n'a que 8 Go
+separating = {}                   # id du morceau -> id du job en cours
+
+
+def ia_available():
+    return os.path.isfile(VENV_PY) and bool(glob.glob(os.path.join(VENV, "lib", "python3*", "site-packages", "demucs")))
+
+
+def run_separation(jid, vid, src):
+    def set_(**kw):
+        with jobs_lock:
+            jobs[jid].update(**kw)
+    out = os.path.join(ajouter.STEMS_DIR, vid)
+    try:
+        if not gpu_lock.acquire(blocking=False):
+            set_(message="En attente : une autre séparation est en cours…")
+            gpu_lock.acquire()
+        try:
+            p = subprocess.Popen([VENV_PY, os.path.join(HERE, "separer.py"), src, out],
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
+            errs = []
+            threading.Thread(target=lambda: errs.extend(p.stderr), daemon=True).start()
+            step, stems = "Démarrage…", None
+            for line in p.stdout:
+                kind, _, text = line.strip().partition(" ")
+                if kind == "MSG":
+                    step = text
+                    set_(message=step)
+                elif kind == "PROGRESS":
+                    set_(message=f"{step.rstrip('…')} {text} %", progress=int(text))
+                elif kind == "DONE":
+                    stems = text.split(",")
+            if p.wait() or not stems:
+                lines = [l.strip() for l in errs if l.strip() and not l.startswith(("Warning", "  warnings"))]
+                msg = lines[-1] if lines else f"code {p.returncode}"
+                if "out of memory" in msg.lower():
+                    msg = "mémoire de la carte graphique insuffisante (ferme les jeux / autres logiciels et réessaie)"
+                raise RuntimeError(msg)
+        finally:
+            gpu_lock.release()
+        song = ajouter.set_song_field(vid, "stems", stems)
+        set_(state="done", message="Pistes séparées !", song=song)
+    except Exception as e:
+        ajouter.remove_stems(vid)
+        set_(state="error", message=f"La séparation a échoué : {e}")
+    finally:
+        with jobs_lock:
+            separating.pop(vid, None)
 
 
 def run_job(jid, url, bpm):
@@ -110,6 +165,8 @@ class Handler(BaseHTTPRequestHandler):
             urlpath = "/index.html"
         if urlpath.startswith("/songs/") and urlpath.endswith(".mp4"):
             base, rel = ajouter.SONGS_DIR, urlpath[len("/songs/"):]
+        elif re.match(r"^/stems/[A-Za-z0-9_-]+/[a-z]+\.m4a$", urlpath):
+            base, rel = ajouter.STEMS_DIR, urlpath[len("/stems/"):]
         else:
             base, rel = WEB, urlpath.lstrip("/")
         full = os.path.realpath(os.path.join(base, rel))
@@ -131,6 +188,8 @@ class Handler(BaseHTTPRequestHandler):
                                   200 if job else 404)
         if p == "/api/ping":
             return self.send_json({"ok": True})
+        if p == "/api/separation":
+            return self.send_json({"available": ia_available()})
         full = self.static_path(p)
         if not full:
             return self.send_json({"error": "introuvable"}, 404)
@@ -139,6 +198,9 @@ class Handler(BaseHTTPRequestHandler):
     do_HEAD = do_GET
 
     def do_POST(self):
+        m = re.match(r"^/api/songs/([A-Za-z0-9_-]+)/separate$", self.path)
+        if m:
+            return self.start_separation(m.group(1))
         if self.path != "/api/add":
             return self.send_json({"error": "introuvable"}, 404)
         data = self.read_json()
@@ -158,6 +220,21 @@ class Handler(BaseHTTPRequestHandler):
         threading.Thread(target=run_job, args=(jid, url, bpm), daemon=True).start()
         self.send_json({"job": jid})
 
+    def start_separation(self, vid):
+        if not ia_available():
+            return self.send_json({"error": "L'IA n'est pas installée : lance « bash installer-ia.sh » dans le dossier du projet."}, 503)
+        song = next((s for s in ajouter.load_songs() if s["id"] == vid), None)
+        src = song and os.path.join(ajouter.SONGS_DIR, vid + ".mp4")
+        if not song or not os.path.isfile(src):
+            return self.send_json({"error": "Morceau ou vidéo introuvable"}, 404)
+        with jobs_lock:
+            if vid in separating:                       # déjà en cours : on rejoint le même job
+                return self.send_json({"job": separating[vid]})
+            jid = separating[vid] = uuid.uuid4().hex[:12]
+            jobs[jid] = {"state": "running", "message": "Démarrage…", "progress": 0}
+        threading.Thread(target=run_separation, args=(jid, vid, src), daemon=True).start()
+        self.send_json({"job": jid})
+
     def do_PATCH(self):
         m = re.match(r"^/api/songs/([A-Za-z0-9_-]+)/key$", self.path)
         if not m:
@@ -169,6 +246,14 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(song or {"error": "Morceau inconnu"}, 200 if song else 404)
 
     def do_DELETE(self):
+        m = re.match(r"^/api/songs/([A-Za-z0-9_-]+)/stems$", self.path)
+        if m:
+            with jobs_lock:
+                if m.group(1) in separating:
+                    return self.send_json({"error": "Séparation en cours"}, 409)
+            ajouter.remove_stems(m.group(1))
+            song = ajouter.set_song_field(m.group(1), "stems", None)
+            return self.send_json(song or {"error": "Morceau inconnu"}, 200 if song else 404)
         m = re.match(r"^/api/songs/([A-Za-z0-9_-]+)$", self.path)
         if not m:
             return self.send_json({"error": "introuvable"}, 404)
