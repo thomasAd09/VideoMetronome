@@ -158,6 +158,12 @@ Navigateur conseillé : Chrome ou Edge (Firefox fonctionne aussi).
 | | <kbd>←</kbd> <kbd>→</kbd> | ±5 s |
 | | <kbd>A</kbd> <kbd>B</kbd> <kbd>L</kbd> | début de boucle, fin de boucle, boucle on / off |
 | | <kbd>-</kbd> <kbd>+</kbd> | vitesse ±5 % |
+| Me filmer | <kbd>R</kbd> | lancer / arrêter l'enregistrement (<kbd>Échap</kbd> annule le départ) |
+| Montage | <kbd>Espace</kbd> | lecture / pause |
+| | <kbd>C</kbd> | couper ici |
+| | <kbd>X</kbd> / <kbd>Suppr</kbd> | supprimer / garder la partie |
+| | <kbd>←</kbd> <kbd>→</kbd>, <kbd>,</kbd> <kbd>.</kbd> | ±1 s, ±0,1 s |
+| | <kbd>Ctrl</kbd>+<kbd>Z</kbd> | annuler |
 | Métronome | <kbd>Espace</kbd> | marche / arrêt |
 | | <kbd>↑</kbd> <kbd>↓</kbd> | tempo ±1 (±5 avec <kbd>Maj</kbd>) |
 
@@ -195,5 +201,9 @@ Navigateur conseillé : Chrome ou Edge (Firefox fonctionne aussi).
 | `web/tonalite.js` | détection de tonalité, manche, gammes, positions, accords |
 | `web/jam.html`, `web/jam.js` | générateur de backing track |
 | `web/outils.html`, `web/metronome.js`, `web/accordeur.js` | métronome et accordeur |
+| `web/enregistrer.html`, `web/enregistrer.js` | se filmer et monter la prise |
+| `web/montage.js` | modèle des coupes (fonctions pures, testables) |
+| `prises.py` | prises reçues de la page (`prises/`), forme d'onde, export MP4 avec ffmpeg |
 | `web/*.css` | styles |
 | `songs/` | vidéos téléchargées et `songs.json` (non versionné) |
+| `prises/` | prises en attente de montage (non versionné) |
