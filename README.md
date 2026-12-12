@@ -1,24 +1,199 @@
-# Vidéo + métronome
+# 🎸 Vidéo + métronome
 
-Lecteur local de vidéos YouTube avec un métronome calé sur les temps du morceau.
+**Une application locale pour travailler la guitare sur ses morceaux préférés :** on colle un lien YouTube,
+la vidéo est téléchargée, son tempo et sa tonalité sont détectés, et on joue dessus avec un métronome
+calé sur la musique, une boucle A–B qui ralentit sans changer la hauteur, les gammes sur le manche,
+un générateur de backing tracks, un accordeur…
 
-- **Lancer** : raccourci « Vidéo + métronome » sur le bureau (démarre `serveur.py` dans WSL, réduit, et ouvre http://localhost:8765). Fermer la fenêtre réduite arrête l'application.
-- **Ajouter un morceau** : coller un lien YouTube dans la page, ou `python3 ajouter.py "<lien>" [--bpm 120]`.
-- **Tonalité & gammes** : la tonalité est détectée dans la page (chromagramme + profils Albrecht-Shanahan) et enregistrée dans `songs.json` ; manche avec gammes, positions (2 ou 3 notes par corde) et accords de la tonalité.
-- **Boucle A–B & vitesse** : boucle calée sur les mesures du métronome, boucles enregistrées par morceau, vitesse 25–150 % sans changer la hauteur, accélération progressive.
-- **Backing track** (`jam.html`) : batterie, basse et accords synthétisés (5 styles), grilles prêtes ou écrites à la main (`Am F C G`, `Lam Fa Do Sol`), accord en cours entouré sur le manche.
-- **Métronome & accordeur** (`outils.html`) : métronome seul (subdivisions, accents par temps, mesures muettes, accélération, décompte) et accordeur au micro (YIN, 8 accordages, La réglable, note de référence).
-- Dépendances : `python3`, `yt-dlp`, `ffmpeg` (dans WSL). Aucune bibliothèque Python.
+> ### 🤖 Entièrement fait avec Claude
+> **Tout le code de ce projet a été écrit par [Claude](https://claude.com/claude-code)** (Claude Code, modèle Claude Opus d'Anthropic),
+> au fil d'une conversation en français : détection du tempo et de la tonalité, interface, synthèse audio,
+> serveur, scripts, tests et ce README.
+> Mon rôle ([@thomasAd09](https://github.com/thomasAd09)) : les idées, les choix et les essais à la guitare.
+> Les commits portent la mention `Co-Authored-By: Claude`.
+
+Tout tourne sur ton PC : pas de compte, pas de serveur distant, les vidéos restent chez toi.
+
+---
+
+## Sommaire
+- [Fonctionnalités](#fonctionnalités)
+  - [🎬 Morceaux : lecteur vidéo + métronome](#-morceaux--lecteur-vidéo--métronome)
+  - [🔁 Boucle A–B, ralenti et accélération progressive](#-boucle-ab-ralenti-et-accélération-progressive)
+  - [🎼 Tonalité, gammes et manche](#-tonalité-gammes-et-manche)
+  - [🎸 Backing track](#-backing-track)
+  - [⏱ Métronome et accordeur](#-métronome-et-accordeur)
+  - [🧪 En cours de test (branches)](#-en-cours-de-test-branches)
+- [Installation](#installation)
+- [Raccourcis clavier](#raccourcis-clavier)
+- [Comment ça marche](#comment-ça-marche)
+- [Fichiers](#fichiers)
+
+---
+
+## Fonctionnalités
+
+### 🎬 Morceaux : lecteur vidéo + métronome
+- **Ajouter un morceau depuis la page** : colle un lien YouTube, la vidéo (720p max) est téléchargée avec
+  `yt-dlp`, progression affichée. Ou en ligne de commande : `python3 ajouter.py "<lien>" [--bpm 120]`.
+- **Détection automatique du tempo (BPM) et du premier temps**, sans aucune bibliothèque : enveloppe
+  d'attaques, autocorrélation avec une préférence pour les tempos courants (évite le double ou la moitié),
+  affinage au 1/50ᵉ de BPM, recherche de la phase. Si la détection se trompe, on peut donner un BPM approximatif.
+- **Passages hors grille signalés** (intro libre, changement de tempo…) avec leurs minutes.
+- **Métronome synchronisé sur la vidéo** : les clics sont programmés depuis la position de la vidéo,
+  donc pause, retour en arrière, saut et changement de vitesse restent calés.
+- Réglages retenus pour chaque morceau : BPM, ÷2 / ×2, temps par mesure, place de l'accent, décalage en ms.
+  Volume du clic et retour aux valeurs d'origine.
+- **Décompte avant lecture** (2, 3, 4, 6 ou 8 temps) : le métronome compte au tempo du morceau, avec un gros
+  chiffre sur la vidéo, puis la vidéo démarre pile pour que son prochain temps tombe sur le clic suivant.
+- **Caler le métronome en tapant les temps** (touche <kbd>T</kbd>) : 4 appuis en commençant sur un « 1 »
+  suffisent. Le décalage et la place de l'accent sont calculés (moyenne circulaire), avec la précision
+  obtenue et un conseil si tu tapes deux fois trop vite ou trop lentement.
+- Corrections fines : **½ temps** (clics sur les « et »), **±10 ms**, **accent → temps suivant**, et une aide
+  intégrée qui explique quoi faire dans chaque cas.
+- Liste des morceaux, suppression d'un morceau et de sa vidéo.
+
+### 🔁 Boucle A–B, ralenti et accélération progressive
+- Poser **A** et **B** au clavier ou à la souris, **calés sur la barre de mesure** la plus proche (option),
+  ajustables à ±0,1 s. Frise avec la boucle, la tête de lecture et les passages hors grille.
+- Le métronome ne clique pas au-delà de B : la reprise de la boucle reste propre.
+- **Boucles enregistrées par morceau**, avec un nom (« solo », « pont »…).
+- **Vitesse de 25 à 150 % sans changer la hauteur**.
+- **Accélération progressive** : par exemple partir de 70 %, gagner 5 % toutes les 2 boucles, jusqu'à 100 % (tout est réglable).
+
+### 🎼 Tonalité, gammes et manche
+- **Détection de la tonalité** dans le navigateur : chromagramme (FFT), avec estimation de l'accordage
+  pour les morceaux accordés un peu haut ou bas, et corrélation avec les profils Albrecht–Shanahan sur les 24 tonalités.
+  Les candidates proches sont proposées. Le choix est enregistré et modifiable à la main.
+- **Manche interactif** avec 13 gammes : majeure, mineure naturelle, harmonique et mélodique, pentatoniques
+  majeure et mineure, blues majeur et mineur, dorien, phrygien, lydien, mixolydien, locrien.
+  Affichage en **notes ou en degrés**, en **Do Ré Mi ou C D E**, avec un conseil d'usage pour chaque gamme.
+- **Positions** : boîtes à 2 notes par corde (pentatoniques) ou à 3 notes par corde (gammes à 7 notes).
+- **Accords de la tonalité** : un clic sur un accord montre ses notes sur le manche (notes hors gamme signalées).
+
+### 🎸 Backing track
+Page `jam.html` : un groupe synthétisé (batterie, basse, accords) pour improviser.
+- Tonalité au choix et **grilles toutes prêtes** :
+  - en majeur : I–V–vi–IV, I–IV–V–IV, années 50, blues 12 mesures, ii–V–I, mixolydien ;
+  - en mineur : i–VI–III–VII, andalouse, i–iv–v, dorien, blues mineur ;
+  - un accord unique pour travailler une gamme.
+- **Grille écrite à la main**, en notation anglaise ou française (`Am F C G`, `Lam Fa Do Sol`), avec `%` pour répéter.
+- **5 styles** : rock, pop, funk, blues shuffle, ballade en arpèges.
+- Mesures par accord, décompte, tap tempo, **table de mixage** (batterie, basse, accords).
+- L'**accord en cours** est affiché sur le manche, avec la gamme de la tonalité.
+
+### ⏱ Métronome et accordeur
+Page `outils.html`.
+- **Métronome** :
+  - subdivisions (croches, triolets, doubles) ;
+  - **accent réglable sur chaque temps** (fort, normal ou muet) ;
+  - **mesures muettes**, pour travailler son tempo intérieur ;
+  - accélération progressive et décompte ;
+  - son bip ou bois, et minuteur de séance.
+- **Accordeur au micro** : détection de hauteur YIN et aiguille ±50 cents.
+  - **8 accordages** : standard, drop D, demi-ton plus bas, ton plus bas, drop C, open G, open D, DADGAD.
+  - **La réglable** de 415 à 466 Hz.
+  - Corde reconnue automatiquement ou choisie, et **note de référence** jouée au double-clic.
+
+### 🧪 En cours de test (branches)
+Ces fonctions sont terminées mais pas encore essayées en conditions réelles. Elles seront fusionnées dans `main` ensuite.
+
+- **[`separation-guitare`](../../tree/separation-guitare) : pistes séparées par IA.**
+  Le vrai son du morceau est découpé par **Demucs** (`htdemucs_6s`) en batterie, basse, chant, **guitare**,
+  piano et reste. Le calcul se fait une seule fois par morceau, en ~30 s avec une carte graphique NVIDIA.
+  - Mixeur avec volume, muet et solo par piste.
+  - Préréglages **Sans guitare**, **Guitare seule**, **Sans chant**, et touche <kbd>G</kbd>.
+  - Les pistes restent calées sur la vidéo (boucle, ralenti, décompte).
+- **[`enregistrement`](../../tree/enregistrement) : me filmer.**
+  Webcam + micro, avec le traitement « visio » désactivé pour garder le son de la guitare. Vumètre, départ différé,
+  morceau en fond avec son clip en incrustation.
+  - À l'arrêt, **montage** : forme d'onde, coupes déplaçables, parties gardées ou supprimées.
+  - **Les blancs du début et de la fin sont enlevés automatiquement** ; aperçu du résultat et annulation.
+  - Export **MP4** dans `Vidéos\Guitare`, en un seul fichier ou un fichier par partie.
+
+---
+
+## Installation
+
+Pensé pour **Windows + WSL (Ubuntu)** ; fonctionne aussi sous Linux.
+
+1. Dans Ubuntu (WSL), installer les outils :
+   ```bash
+   sudo apt install python3 ffmpeg
+   ```
+   puis [`yt-dlp`](https://github.com/yt-dlp/yt-dlp), dans une version récente :
+   ```bash
+   sudo curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && sudo chmod +x /usr/local/bin/yt-dlp
+   ```
+   Aucune bibliothèque Python n'est nécessaire.
+2. Récupérer le projet :
+   ```bash
+   git clone https://github.com/thomasAd09/VideoMetronome.git && cd VideoMetronome
+   ```
+3. Lancer :
+   ```bash
+   python3 serveur.py
+   ```
+   La page s'ouvre sur http://localhost:8765 (options : `--port 8765`, `--no-browser`).
+4. Facultatif : créer un **raccourci sur le bureau Windows** qui lance tout en un double-clic :
+   ```bash
+   bash creer-raccourci.sh
+   ```
+   Le serveur tourne dans une fenêtre réduite ; la fermer arrête l'application.
+
+Navigateur conseillé : Chrome ou Edge (Firefox fonctionne aussi).
+
+> Les vidéos téléchargées restent dans `songs/` sur ton PC et ne sont jamais envoyées nulle part.
+> Ne télécharge que des vidéos que tu as le droit de télécharger.
+
+---
+
+## Raccourcis clavier
+
+| Page | Touche | Action |
+|---|---|---|
+| Morceaux | <kbd>Espace</kbd> | lecture / pause (annule le décompte) |
+| | <kbd>M</kbd> | métronome on / off |
+| | <kbd>T</kbd> | taper les temps pour caler le métronome |
+| | <kbd>←</kbd> <kbd>→</kbd> | ±5 s |
+| | <kbd>A</kbd> <kbd>B</kbd> <kbd>L</kbd> | début de boucle, fin de boucle, boucle on / off |
+| | <kbd>-</kbd> <kbd>+</kbd> | vitesse ±5 % |
+| Métronome | <kbd>Espace</kbd> | marche / arrêt |
+| | <kbd>↑</kbd> <kbd>↓</kbd> | tempo ±1 (±5 avec <kbd>Maj</kbd>) |
+
+---
+
+## Comment ça marche
+
+- **Serveur** (`serveur.py`) : petit serveur HTTP Python, avec la bibliothèque standard uniquement.
+  - Il sert la page et les vidéos, avec les requêtes *Range* pour pouvoir se déplacer dedans.
+  - Il expose une API JSON : `/api/songs`, `/api/add`, `/api/job/<id>`, `/api/songs/<id>/key`.
+  - Il n'écoute que sur `127.0.0.1`.
+- **Tempo** (`ajouter.py`) :
+  - l'audio est décodé par `ffmpeg` en mono 11 kHz, puis découpé en trames de 10 ms dont on mesure l'énergie ;
+  - une autocorrélation, pondérée par une gaussienne en log autour de 110 BPM, donne le tempo de départ ;
+  - un affinage par « peigne » et une recherche de phase donnent le BPM précis et le premier temps ;
+  - une vérification section par section repère les passages qui sortent de la grille.
+- **Métronome** : Web Audio. Les clics sont programmés ~120 ms à l'avance à partir de `video.currentTime`,
+  et annulés à chaque saut ou changement de vitesse.
+- **Tonalité** : décodage dans le navigateur (`OfflineAudioContext`), FFT, chromagramme corrigé de l'accordage,
+  profils de tonalité.
+- **Backing track** : synthèse Web Audio (oscillateurs, bruit filtré, enveloppes) et séquenceur à 16 pas
+  (12 pour le shuffle).
+- **Accordeur** : algorithme YIN sur le micro, avec lissage médian.
+
+## Fichiers
 
 | Fichier | Rôle |
 |---|---|
-| `serveur.py` | serveur HTTP local + API (`/api/songs`, `/api/add`, `/api/job/<id>`) |
-| `ajouter.py` | téléchargement (yt-dlp) et détection BPM / premier temps (Python pur) |
-| `web/index.html` | lecteur + métronome (Web Audio, synchronisé sur `video.currentTime`) |
-| `web/jam.html`, `web/jam.js` | générateur de backing track (Web Audio) |
-| `web/outils.html`, `web/metronome.js`, `web/accordeur.js` | métronome seul et accordeur |
-| `web/base.css` | style commun aux deux pages |
+| `serveur.py` | serveur HTTP local + API |
+| `ajouter.py` | téléchargement (yt-dlp) et détection du tempo et du premier temps |
+| `lancer.sh` | démarre le serveur s'il ne tourne pas et ouvre la page (utilisé par le raccourci) |
+| `creer-raccourci.sh` | crée le raccourci sur le bureau Windows |
+| `web/index.html` | page Morceaux : lecteur + métronome |
 | `web/boucle.js` | boucle A–B, vitesse, accélération progressive |
-| `web/tonalite.js` | détection de tonalité, manche, gammes, positions |
-| `songs/` | vidéos `<id>.mp4` et `songs.json` |
-| `lancer.sh` | appelé par le raccourci |
+| `web/tonalite.js` | détection de tonalité, manche, gammes, positions, accords |
+| `web/jam.html`, `web/jam.js` | générateur de backing track |
+| `web/outils.html`, `web/metronome.js`, `web/accordeur.js` | métronome et accordeur |
+| `web/*.css` | styles |
+| `songs/` | vidéos téléchargées et `songs.json` (non versionné) |
