@@ -147,7 +147,7 @@ function render() {
             <span class="hint sp-inline">${mine.message}</span></div>`;
     } else if (iaReady === false) {
       h += `</div><p class="hint">Pour retirer la guitare (ou le chant…) du vrai son du morceau, installe l'IA une fois :
-            dans un terminal Ubuntu, <kbd>cd /mnt/c/Users/Toma/Projets/Dev/VideoMetronome</kbd> puis
+            dans un terminal Ubuntu, dans le dossier du projet :
             <kbd>bash installer-ia.sh</kbd> (~3 Go à télécharger). Relance ensuite l'application.</p>`;
     } else {
       h += `<button id="spGo"${iaReady ? "" : " disabled"}>Séparer les pistes</button>

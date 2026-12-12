@@ -141,6 +141,15 @@ Pensé pour **Windows + WSL (Ubuntu)** ; fonctionne aussi sous Linux.
    ```
    Le serveur tourne dans une fenêtre réduite ; la fermer arrête l'application.
 
+5. Facultatif : l'**IA de séparation des pistes** (Demucs + PyTorch, ~3 Go à télécharger,
+   rangés dans `~/.local/share/videometronome-ia/venv`). Une carte NVIDIA accélère beaucoup le calcul,
+   mais le processeur suffit :
+   ```bash
+   sudo apt install python3-venv
+   bash installer-ia.sh
+   ```
+   Puis relancer l'application.
+
 Navigateur conseillé : Chrome ou Edge (Firefox fonctionne aussi).
 
 > Les vidéos téléchargées restent dans `songs/` sur ton PC et ne sont jamais envoyées nulle part.
@@ -158,6 +167,7 @@ Navigateur conseillé : Chrome ou Edge (Firefox fonctionne aussi).
 | | <kbd>←</kbd> <kbd>→</kbd> | ±5 s |
 | | <kbd>A</kbd> <kbd>B</kbd> <kbd>L</kbd> | début de boucle, fin de boucle, boucle on / off |
 | | <kbd>-</kbd> <kbd>+</kbd> | vitesse ±5 % |
+| | <kbd>G</kbd> | guitare on / off (pistes séparées) |
 | Métronome | <kbd>Espace</kbd> | marche / arrêt |
 | | <kbd>↑</kbd> <kbd>↓</kbd> | tempo ±1 (±5 avec <kbd>Maj</kbd>) |
 
@@ -195,5 +205,9 @@ Navigateur conseillé : Chrome ou Edge (Firefox fonctionne aussi).
 | `web/tonalite.js` | détection de tonalité, manche, gammes, positions, accords |
 | `web/jam.html`, `web/jam.js` | générateur de backing track |
 | `web/outils.html`, `web/metronome.js`, `web/accordeur.js` | métronome et accordeur |
+| `web/pistes.js` | mixeur des pistes séparées, synchronisé sur la vidéo |
+| `separer.py` | séparation Demucs (lancée par le serveur avec le Python de l'environnement IA) |
+| `installer-ia.sh` | installe PyTorch + Demucs |
 | `web/*.css` | styles |
 | `songs/` | vidéos téléchargées et `songs.json` (non versionné) |
+| `stems/` | pistes séparées `<id>/<piste>.m4a` (non versionné) |
