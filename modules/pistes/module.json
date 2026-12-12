@@ -1,0 +1,27 @@
+{
+ "id": "pistes",
+ "name": "Pistes séparées par IA",
+ "icon": "🎛",
+ "version": "1.0.0",
+ "order": 10,
+ "description": "Retire la guitare (ou le chant…) du vrai son du morceau : l'IA Demucs découpe batterie, basse, chant, guitare, piano et reste. Mixeur sous la vidéo, préréglages « Sans guitare », « Guitare seule », touche G.",
+ "note": "Demande ensuite d'installer l'IA une fois (~3 Go, carte NVIDIA conseillée).",
+ "files": [
+  "pistes.js",
+  "pistes.css",
+  "server.py",
+  "separer.py",
+  "installer-ia.sh"
+ ],
+ "panel": {
+  "id": "stemsPanel",
+  "css": [
+   "pistes.css"
+  ],
+  "js": [
+   "pistes.js"
+  ]
+ },
+ "server": "server.py",
+ "requires": []
+}

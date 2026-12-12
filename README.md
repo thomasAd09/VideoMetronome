@@ -13,6 +13,9 @@ et de quoi se filmer en jouant…
 > Mon rôle ([@thomasAd09](https://github.com/thomasAd09)) : les idées, les choix et les essais à la guitare.
 > Les commits portent la mention `Co-Authored-By: Claude`.
 
+L'application est **modulaire** : la base (lecteur, téléchargement, métronome) est légère,
+et chaque fonction en plus s'installe en un clic depuis la page **🧩 Modules**.
+
 Tout tourne sur ton PC : pas de compte, pas de serveur distant, les vidéos restent chez toi.
 
 Sous **licence [MIT](LICENSE)** : libre à chacun de l'utiliser, le modifier et le partager, en gardant la mention de la licence.
@@ -20,10 +23,10 @@ Sous **licence [MIT](LICENSE)** : libre à chacun de l'utiliser, le modifier et 
 ---
 
 ## Sommaire
-- [Fonctionnalités](#fonctionnalités)
-  - [🎬 Morceaux : lecteur vidéo + métronome](#-morceaux--lecteur-vidéo--métronome)
-  - [🔁 Boucle A–B, ralenti et accélération progressive](#-boucle-ab-ralenti-et-accélération-progressive)
+- [Application de base](#application-de-base)
+- [Modules](#modules)
   - [🎛 Pistes séparées par IA](#-pistes-séparées-par-ia--retirer-la-guitare)
+  - [🔁 Boucle A–B, ralenti et accélération progressive](#-boucle-ab-ralenti-et-accélération-progressive)
   - [🎼 Tonalité, gammes et manche](#-tonalité-gammes-et-manche)
   - [🎸 Backing track](#-backing-track)
   - [⏱ Métronome et accordeur](#-métronome-et-accordeur)
@@ -31,11 +34,12 @@ Sous **licence [MIT](LICENSE)** : libre à chacun de l'utiliser, le modifier et 
 - [Installation](#installation)
 - [Raccourcis clavier](#raccourcis-clavier)
 - [Comment ça marche](#comment-ça-marche)
+- [Créer ou modifier un module](#créer-ou-modifier-un-module)
 - [Fichiers](#fichiers)
 
 ---
 
-## Fonctionnalités
+## Application de base
 
 ### 🎬 Morceaux : lecteur vidéo + métronome
 - **Ajouter un morceau depuis la page** : colle un lien YouTube, la vidéo (720p max) est téléchargée avec
@@ -57,15 +61,16 @@ Sous **licence [MIT](LICENSE)** : libre à chacun de l'utiliser, le modifier et 
   intégrée qui explique quoi faire dans chaque cas.
 - Liste des morceaux, suppression d'un morceau et de sa vidéo.
 
-### 🔁 Boucle A–B, ralenti et accélération progressive
-- Poser **A** et **B** au clavier ou à la souris, **calés sur la barre de mesure** la plus proche (option),
-  ajustables à ±0,1 s. Frise avec la boucle, la tête de lecture et les passages hors grille.
-- Le métronome ne clique pas au-delà de B : la reprise de la boucle reste propre.
-- **Boucles enregistrées par morceau**, avec un nom (« solo », « pont »…).
-- **Vitesse de 25 à 150 % sans changer la hauteur**.
-- **Accélération progressive** : par exemple partir de 70 %, gagner 5 % toutes les 2 boucles, jusqu'à 100 % (tout est réglable).
+---
+
+## Modules
+
+À installer depuis la page **🧩 Modules** de l'application (un clic : téléchargement depuis GitHub,
+puis activation). Chaque module peut être désactivé, mis à jour ou désinstallé ; tes réglages et
+données (morceaux, pistes, prises) sont conservés.
 
 ### 🎛 Pistes séparées par IA : retirer la guitare
+*Module `pistes`*.
 - Le vrai son du morceau est découpé par **[Demucs](https://github.com/facebookresearch/demucs)** (`htdemucs_6s`)
   en 6 pistes : batterie, basse, chant, **guitare**, piano et reste. Le calcul se fait une seule fois par morceau,
   en ~30 s avec une carte graphique NVIDIA (plus long au processeur).
@@ -75,7 +80,17 @@ Sous **licence [MIT](LICENSE)** : libre à chacun de l'utiliser, le modifier et 
 - Les pistes restent **calées sur la vidéo** : pause, saut, boucle A–B, ralenti sans changer la hauteur, décompte.
 - Facultatif : il faut installer l'IA une fois (voir [Installation](#installation)).
 
+### 🔁 Boucle A–B, ralenti et accélération progressive
+*Module `boucle`*.
+- Poser **A** et **B** au clavier ou à la souris, **calés sur la barre de mesure** la plus proche (option),
+  ajustables à ±0,1 s. Frise avec la boucle, la tête de lecture et les passages hors grille.
+- Le métronome ne clique pas au-delà de B : la reprise de la boucle reste propre.
+- **Boucles enregistrées par morceau**, avec un nom (« solo », « pont »…).
+- **Vitesse de 25 à 150 % sans changer la hauteur**.
+- **Accélération progressive** : par exemple partir de 70 %, gagner 5 % toutes les 2 boucles, jusqu'à 100 % (tout est réglable).
+
 ### 🎼 Tonalité, gammes et manche
+*Module `tonalite`*.
 - **Détection de la tonalité** dans le navigateur : chromagramme (FFT), avec estimation de l'accordage
   pour les morceaux accordés un peu haut ou bas, et corrélation avec les profils Albrecht–Shanahan sur les 24 tonalités.
   Les candidates proches sont proposées. Le choix est enregistré et modifiable à la main.
@@ -86,6 +101,7 @@ Sous **licence [MIT](LICENSE)** : libre à chacun de l'utiliser, le modifier et 
 - **Accords de la tonalité** : un clic sur un accord montre ses notes sur le manche (notes hors gamme signalées).
 
 ### 🎸 Backing track
+*Module `jam`* — installe aussi `tonalite`.
 Page `jam.html` : un groupe synthétisé (batterie, basse, accords) pour improviser.
 - Tonalité au choix et **grilles toutes prêtes** :
   - en majeur : I–V–vi–IV, I–IV–V–IV, années 50, blues 12 mesures, ii–V–I, mixolydien ;
@@ -97,6 +113,7 @@ Page `jam.html` : un groupe synthétisé (batterie, basse, accords) pour improvi
 - L'**accord en cours** est affiché sur le manche, avec la gamme de la tonalité.
 
 ### ⏱ Métronome et accordeur
+*Module `outils`*.
 Page `outils.html`.
 - **Métronome** :
   - subdivisions (croches, triolets, doubles) ;
@@ -110,6 +127,7 @@ Page `outils.html`.
   - Corde reconnue automatiquement ou choisie, et **note de référence** jouée au double-clic.
 
 ### 🎥 Me filmer
+*Module `enregistrer`*.
 Page `enregistrer.html` : se filmer en jouant, puis garder seulement les bons passages.
 - **Webcam + micro**, avec le traitement « visio » désactivé (anti-écho, réduction de bruit, volume auto)
   pour garder le vrai son de la guitare. Choix de la caméra, du micro et de la qualité (720p / 1080p),
@@ -141,10 +159,14 @@ Pensé pour **Windows + WSL (Ubuntu)** ; fonctionne aussi sous Linux.
    sudo curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && sudo chmod +x /usr/local/bin/yt-dlp
    ```
    Aucune bibliothèque Python n'est nécessaire.
-2. Récupérer le projet :
-   ```bash
-   git clone https://github.com/thomasAd09/VideoMetronome.git && cd VideoMetronome
-   ```
+2. Récupérer l'application :
+   - **version de base** (recommandé) : télécharge `VideoMetronome-base.zip` dans les
+     [Releases](https://github.com/thomasAd09/VideoMetronome/releases), puis dézippe-le dans Ubuntu
+     (par exemple dans ton dossier personnel) et entre dans le dossier `VideoMetronome` ;
+   - **ou le dépôt complet** (pour modifier le code) :
+     ```bash
+     git clone https://github.com/thomasAd09/VideoMetronome.git && cd VideoMetronome
+     ```
 3. Lancer :
    ```bash
    python3 serveur.py
@@ -156,14 +178,15 @@ Pensé pour **Windows + WSL (Ubuntu)** ; fonctionne aussi sous Linux.
    ```
    Le serveur tourne dans une fenêtre réduite ; la fermer arrête l'application.
 
-5. Facultatif : l'**IA de séparation des pistes** (Demucs + PyTorch, ~3 Go à télécharger,
-   rangés dans `~/.local/share/videometronome-ia/venv`). Une carte NVIDIA accélère beaucoup le calcul,
-   mais le processeur suffit :
+5. **Ajouter des modules** : page **🧩 Modules** dans l'application, bouton *Installer*.
+6. Pour le module **Pistes séparées par IA**, il faut en plus installer l'IA une fois
+   (Demucs + PyTorch, ~3 Go, rangés dans `~/.local/share/videometronome-ia/venv`). Une carte NVIDIA
+   accélère beaucoup le calcul, mais le processeur suffit :
    ```bash
    sudo apt install python3-venv
-   bash installer-ia.sh
+   bash installed/pistes/installer-ia.sh
    ```
-   Puis relancer l'application.
+   Puis relancer l'application. (L'encart du module rappelle la commande exacte.)
 
 Navigateur conseillé : Chrome ou Edge (Firefox fonctionne aussi).
 
@@ -180,9 +203,9 @@ Navigateur conseillé : Chrome ou Edge (Firefox fonctionne aussi).
 | | <kbd>M</kbd> | métronome on / off |
 | | <kbd>T</kbd> | taper les temps pour caler le métronome |
 | | <kbd>←</kbd> <kbd>→</kbd> | ±5 s |
-| | <kbd>A</kbd> <kbd>B</kbd> <kbd>L</kbd> | début de boucle, fin de boucle, boucle on / off |
-| | <kbd>-</kbd> <kbd>+</kbd> | vitesse ±5 % |
-| | <kbd>G</kbd> | guitare on / off (pistes séparées) |
+| | <kbd>A</kbd> <kbd>B</kbd> <kbd>L</kbd> | début de boucle, fin de boucle, boucle on / off (module Boucle) |
+| | <kbd>-</kbd> <kbd>+</kbd> | vitesse ±5 % (module Boucle) |
+| | <kbd>G</kbd> | guitare on / off (module Pistes) |
 | Me filmer | <kbd>R</kbd> | lancer / arrêter l'enregistrement (<kbd>Échap</kbd> annule le départ) |
 | Montage | <kbd>Espace</kbd> | lecture / pause |
 | | <kbd>C</kbd> | couper ici |
@@ -200,6 +223,11 @@ Navigateur conseillé : Chrome ou Edge (Firefox fonctionne aussi).
   - Il sert la page et les vidéos, avec les requêtes *Range* pour pouvoir se déplacer dedans.
   - Il expose une API JSON : `/api/songs`, `/api/add`, `/api/job/<id>`, `/api/songs/<id>/key`.
   - Il n'écoute que sur `127.0.0.1`.
+- **Modules** (`modules.py`) : la page 🧩 Modules lit `modules/catalog.json`, puis télécharge les fichiers
+  d'un module (depuis le dossier `modules/` s'il est là, sinon depuis GitHub) dans `installed/<id>/`.
+  - Un module peut ajouter un **encart** sous la vidéo (chargé à la volée par `web/vm.js`),
+    une **page** dans le menu, et des **routes serveur** (`server.py`, branchées sans redémarrage).
+  - Les dépendances sont installées automatiquement (le Backing track utilise le manche du module Tonalité).
 - **Tempo** (`ajouter.py`) :
   - l'audio est décodé par `ffmpeg` en mono 11 kHz, puis découpé en trames de 10 ms dont on mesure l'énergie ;
   - une autocorrélation, pondérée par une gaussienne en log autour de 110 BPM, donne le tempo de départ ;
@@ -213,26 +241,45 @@ Navigateur conseillé : Chrome ou Edge (Firefox fonctionne aussi).
   (12 pour le shuffle).
 - **Accordeur** : algorithme YIN sur le micro, avec lissage médian.
 
+## Créer ou modifier un module
+
+Un module est un dossier `modules/<id>/` avec un `module.json` et ses fichiers :
+
+```json
+{
+ "id": "boucle", "name": "Boucle A–B & ralenti", "icon": "🔁", "version": "1.0.0", "order": 20,
+ "description": "…",
+ "files": ["boucle.js", "boucle.css"],
+ "panel": {"id": "loopPanel", "css": ["boucle.css"], "js": ["boucle.js"]},
+ "requires": []
+}
+```
+
+- `panel` : encart sous la vidéo. Son script définit `window.<id>.load(song)`, appelé à chaque morceau.
+- `page` : `{"file": "page.html", "label": "Nom dans le menu"}`. La page inclut `/base.css` et `/vm.js`
+  et contient `<nav class="nav" id="nav"></nav>`.
+- `server` : `server.py` avec `handle(h, method, path)` (renvoie `True` s'il a répondu),
+  et au besoin `on_start()` et `on_song_removed(id)`. Les tâches longues passent par `taches.run()`.
+- Après une modification : monter la `version`, lancer `python3 modules/catalogue.py`, committer.
+  Les autres verront « Mettre à jour » dans la page Modules.
+- `bash faire-base.sh` fabrique `dist/VideoMetronome-base.zip` (l'application sans les modules),
+  à joindre à une Release GitHub.
+
 ## Fichiers
 
 | Fichier | Rôle |
 |---|---|
-| `serveur.py` | serveur HTTP local + API |
+| `serveur.py` | serveur HTTP local + API de base |
 | `ajouter.py` | téléchargement (yt-dlp) et détection du tempo et du premier temps |
+| `modules.py` | gestionnaire de modules (catalogue, téléchargement, activation, routes) |
+| `taches.py` | tâches longues suivies par la page |
 | `lancer.sh` | démarre le serveur s'il ne tourne pas et ouvre la page (utilisé par le raccourci) |
 | `creer-raccourci.sh` | crée le raccourci sur le bureau Windows |
+| `faire-base.sh` | fabrique le zip de l'application de base |
 | `web/index.html` | page Morceaux : lecteur + métronome |
-| `web/boucle.js` | boucle A–B, vitesse, accélération progressive |
-| `web/tonalite.js` | détection de tonalité, manche, gammes, positions, accords |
-| `web/jam.html`, `web/jam.js` | générateur de backing track |
-| `web/outils.html`, `web/metronome.js`, `web/accordeur.js` | métronome et accordeur |
-| `web/enregistrer.html`, `web/enregistrer.js` | se filmer et monter la prise |
-| `web/montage.js` | modèle des coupes (fonctions pures, testables) |
-| `web/pistes.js` | mixeur des pistes séparées, synchronisé sur la vidéo |
-| `separer.py` | séparation Demucs (lancée par le serveur avec le Python de l'environnement IA) |
-| `installer-ia.sh` | installe PyTorch + Demucs |
-| `prises.py` | prises reçues de la page (`prises/`), forme d'onde, export MP4 avec ffmpeg |
-| `web/*.css` | styles |
-| `songs/` | vidéos téléchargées et `songs.json` (non versionné) |
-| `stems/` | pistes séparées `<id>/<piste>.m4a` (non versionné) |
-| `prises/` | prises en attente de montage (non versionné) |
+| `web/modules.html`, `web/modules.js` | page 🧩 Modules |
+| `web/vm.js` | commun à toutes les pages : menu, chargement des modules |
+| `web/base.css` | styles communs |
+| `modules/<id>/` | sources des modules ; `modules/catalog.json` = catalogue (`modules/catalogue.py`) |
+| `installed/` | modules installés (non versionné) |
+| `songs/`, `stems/`, `prises/` | morceaux, pistes séparées, prises filmées (non versionnés) |

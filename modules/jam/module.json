@@ -1,0 +1,19 @@
+{
+ "id": "jam",
+ "name": "Backing track",
+ "icon": "🎸",
+ "version": "1.0.0",
+ "order": 40,
+ "description": "Un groupe synthétisé (batterie, basse, accords) pour improviser : grilles prêtes ou écrites à la main, 5 styles, table de mixage, accord en cours sur le manche.",
+ "files": [
+  "jam.html",
+  "jam.js"
+ ],
+ "page": {
+  "file": "jam.html",
+  "label": "Backing track"
+ },
+ "requires": [
+  "tonalite"
+ ]
+}

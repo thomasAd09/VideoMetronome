@@ -3,10 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>Vidéo + métronome</title>
-<link rel="stylesheet" href="base.css">
-<link rel="stylesheet" href="tonalite.css">
-<link rel="stylesheet" href="boucle.css">
-<link rel="stylesheet" href="pistes.css">
+<link rel="stylesheet" href="/base.css">
+<script src="/vm.js"></script>
 </head>
 <body>
 <main>
@@ -14,7 +12,7 @@
     <h1>Vidéo + métronome</h1>
     <select id="song"></select>
     <button class="small danger" id="remove" title="Retirer ce morceau et supprimer sa vidéo">Retirer</button>
-    <nav class="nav"><a class="cur" href="/">🎬 Morceaux</a><a href="jam.html">🎸 Backing track</a><a href="outils.html">⏱ Métronome &amp; accordeur</a><a href="enregistrer.html">🎥 Me filmer</a></nav>
+    <nav class="nav" id="nav"></nav>
   </div>
   <form class="add" id="addForm">
     <input type="url" id="addUrl" placeholder="Colle un lien YouTube pour ajouter un morceau" required>
@@ -77,12 +75,12 @@
   <p class="hint">
     Le clic suit la position de la vidéo : pause, retour en arrière et changement de vitesse restent synchronisés.
     <kbd>Espace</kbd> lecture/pause · <kbd>M</kbd> métronome on/off · <kbd>T</kbd> taper les temps · <kbd>←</kbd>/<kbd>→</kbd> ±5 s ·
-    <kbd>A</kbd>/<kbd>B</kbd> début/fin de boucle · <kbd>L</kbd> boucle on/off · <kbd>-</kbd>/<kbd>+</kbd> vitesse ±5 % · <kbd>G</kbd> guitare on/off (pistes séparées).
+    Les modules ajoutent leurs propres touches (indiquées dans leurs encarts).
     Si le clic semble en retard sur ton casque Bluetooth, mets un décalage négatif.
   </p>
-  <section id="stemsPanel" hidden></section>
-  <section id="loopPanel" hidden></section>
-  <section id="keyPanel" hidden></section>
+  <div id="panels"></div>
+  <p class="hint" id="moreHint" hidden>Envie de plus ? Boucle A–B et ralenti, tonalité et gammes, guitare retirée par IA… :
+    ajoute des modules depuis la page <a href="/modules.html">🧩 Modules</a>.</p>
 </main>
 
 <script>
@@ -118,10 +116,11 @@ function loadSong(id) {
       song.notes.map(n => `${fmt(n.from)}–${fmt(n.to)} (${n.shift_ms > 0 ? "+" : ""}${n.shift_ms} ms)`).join(", ")
     : "";
   render();
-  window.keyPanel?.load(song);
-  window.loopPanel?.load(song);
-  window.stemsPanel?.load(song);
+  panelsLoad(song);
 }
+// chaque encart de module expose window.<id de l'encart>.load(song)
+let panelIds = [];
+function panelsLoad(s) { for (const id of panelIds) { try { window[id]?.load?.(s); } catch (e) { console.error(e); } } }
 
 let ctx = null, scheduled = new Set(), lastVideoTime = 0;
 const pending = new Set();  // clicks already handed to Web Audio, cancelled on a jump
@@ -325,7 +324,7 @@ async function refreshSongs(selectId) {
   $("empty").hidden = has; sel.hidden = !has; $("remove").hidden = !has;
   document.querySelector(".bar").hidden = !has; v.hidden = !has;
   if (has) loadSong(selectId);
-  else { song = cfg = null; v.removeAttribute("src"); v.load(); $("notes").textContent = ""; window.keyPanel?.load(null); window.loopPanel?.load(null); window.stemsPanel?.load(null); }
+  else { song = cfg = null; v.removeAttribute("src"); v.load(); $("notes").textContent = ""; panelsLoad(null); }
 }
 
 function status(msg, kind = "") { const el = $("addStatus"); el.textContent = msg; el.className = kind; }
@@ -365,11 +364,14 @@ $("remove").onclick = async () => {
   await refreshSongs();
 };
 
-refreshSongs(location.hash.slice(1)).catch(() =>
-  status("Le serveur ne répond pas : ouvre l'application depuis le raccourci du bureau.", "err"));
+// les encarts des modules (boucle, tonalité, pistes…) se chargent avant le premier morceau
+VM.panels($("panels"))
+  .then(async () => {
+    panelIds = (await VM.enabled()).filter(m => m.panel).map(m => m.panel.id);
+    $("moreHint").hidden = panelIds.length > 0;
+  })
+  .then(() => refreshSongs(location.hash.slice(1)))
+  .catch(() => status("Le serveur ne répond pas : ouvre l'application depuis le raccourci du bureau.", "err"));
 </script>
-<script src="tonalite.js"></script>
-<script src="boucle.js"></script>
-<script src="pistes.js"></script>
 </body>
 </html>

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>Backing track</title>
-<link rel="stylesheet" href="base.css">
-<link rel="stylesheet" href="tonalite.css">
+<link rel="stylesheet" href="/base.css">
+<script src="/vm.js"></script>
 <style>
   .card { margin-top: 14px; padding: 14px 16px; background: #1e2026; border-radius: 8px; }
   .row { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
@@ -29,7 +29,7 @@
 <main>
   <div class="top">
     <h1>Backing track</h1>
-    <nav class="nav"><a href="/">🎬 Morceaux</a><a class="cur" href="jam.html">🎸 Backing track</a><a href="outils.html">⏱ Métronome &amp; accordeur</a><a href="enregistrer.html">🎥 Me filmer</a></nav>
+    <nav class="nav" id="nav"></nav>
   </div>
 
   <div class="card">
@@ -66,7 +66,9 @@
 
   <section id="keyPanel" hidden></section>
 </main>
-<script src="tonalite.js"></script>
-<script src="jam.js"></script>
+<script>
+// le manche vient du module Tonalité (installé automatiquement avec celui-ci)
+VM.assets("tonalite").then(() => VM.loadJs("jam.js"));
+</script>
 </body>
 </html>

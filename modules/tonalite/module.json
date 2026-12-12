@@ -1,0 +1,22 @@
+{
+ "id": "tonalite",
+ "name": "Tonalité, gammes & manche",
+ "icon": "🎼",
+ "version": "1.0.0",
+ "order": 30,
+ "description": "Détecte la tonalité du morceau et affiche les gammes sur un manche interactif : 13 gammes, positions, notes ou degrés, accords de la tonalité.",
+ "files": [
+  "tonalite.js",
+  "tonalite.css"
+ ],
+ "panel": {
+  "id": "keyPanel",
+  "css": [
+   "tonalite.css"
+  ],
+  "js": [
+   "tonalite.js"
+  ]
+ },
+ "requires": []
+}

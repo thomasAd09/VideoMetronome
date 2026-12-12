@@ -11,7 +11,6 @@ import argparse, array, json, math, os, re, subprocess, sys, threading
 HERE = os.path.dirname(os.path.abspath(__file__))
 SONGS_DIR = os.path.join(HERE, "songs")
 SONGS_JSON = os.path.join(SONGS_DIR, "songs.json")
-STEMS_DIR = os.path.join(HERE, "stems")   # pistes séparées par l'IA : stems/<id>/<piste>.m4a
 _lock = threading.Lock()
 
 SR, HOP = 11025, 110
@@ -209,11 +208,6 @@ def set_song_field(vid, field, value):
     return None
 
 
-def remove_stems(vid):
-    import shutil
-    shutil.rmtree(os.path.join(STEMS_DIR, vid), ignore_errors=True)
-
-
 def remove_song(vid):
     with _lock:
         songs = load_songs()
@@ -225,7 +219,6 @@ def remove_song(vid):
         os.remove(os.path.join(SONGS_DIR, vid + ".mp4"))
     except FileNotFoundError:
         pass
-    remove_stems(vid)
     return True
 
 

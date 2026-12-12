@@ -167,7 +167,8 @@ function build() {
       <label>+<input type="number" id="lpTrStep" min="1" max="25" step="1"> %</label>
       <label>tous les <input type="number" id="lpTrEvery" min="1" max="20" step="1"> tour(s)</label>
       <span class="kp-muted" id="lpTrState"></span>
-    </div>`;
+    </div>
+    <p class="hint"><kbd>A</kbd>/<kbd>B</kbd> début/fin de boucle · <kbd>L</kbd> boucle on/off · <kbd>-</kbd>/<kbd>+</kbd> vitesse ±5 %</p>`;
 
   el("lpSetA").onclick = () => setPoint("a", v.currentTime);
   el("lpSetB").onclick = () => setPoint("b", v.currentTime);

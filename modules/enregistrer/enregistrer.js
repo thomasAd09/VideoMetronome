@@ -129,7 +129,7 @@ function selectSong(resetStart = true) {
   if (resetStart) cfg.songStart = 0;
   $("songStart").value = cfg.songStart;
   if (s) {
-    if (!songV.src.endsWith(s.file)) songV.src = s.file;
+    if (!songV.src.endsWith(s.file)) songV.src = "/" + s.file;
     songV.addEventListener("loadedmetadata", () => { songV.currentTime = cfg.songStart; }, { once: true });
   } else { songV.pause(); songV.removeAttribute("src"); songV.load(); }
   songV.controls = true;
@@ -278,7 +278,7 @@ function openEditor(t) {
   $("edName").value = t.default_name || "Prise";
   $("edProg").hidden = true; edStatus("");
   $("edSave").disabled = false;
-  take.src = t.file;
+  take.src = "/" + t.file;
   const saved = localStorage.getItem("prise-" + t.id);
   st = saved ? JSON.parse(saved) : Montage.fresh();
   if (!saved) {
