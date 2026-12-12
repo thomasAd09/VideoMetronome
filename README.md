@@ -22,6 +22,7 @@ Sous **licence [MIT](LICENSE)** : libre à chacun de l'utiliser, le modifier et 
 - [Fonctionnalités](#fonctionnalités)
   - [🎬 Morceaux : lecteur vidéo + métronome](#-morceaux--lecteur-vidéo--métronome)
   - [🔁 Boucle A–B, ralenti et accélération progressive](#-boucle-ab-ralenti-et-accélération-progressive)
+  - [🎛 Pistes séparées par IA](#-pistes-séparées-par-ia--retirer-la-guitare)
   - [🎼 Tonalité, gammes et manche](#-tonalité-gammes-et-manche)
   - [🎸 Backing track](#-backing-track)
   - [⏱ Métronome et accordeur](#-métronome-et-accordeur)
@@ -63,6 +64,16 @@ Sous **licence [MIT](LICENSE)** : libre à chacun de l'utiliser, le modifier et 
 - **Vitesse de 25 à 150 % sans changer la hauteur**.
 - **Accélération progressive** : par exemple partir de 70 %, gagner 5 % toutes les 2 boucles, jusqu'à 100 % (tout est réglable).
 
+### 🎛 Pistes séparées par IA : retirer la guitare
+- Le vrai son du morceau est découpé par **[Demucs](https://github.com/facebookresearch/demucs)** (`htdemucs_6s`)
+  en 6 pistes : batterie, basse, chant, **guitare**, piano et reste. Le calcul se fait une seule fois par morceau,
+  en ~30 s avec une carte graphique NVIDIA (plus long au processeur).
+- **Mixeur** sous la vidéo : volume, muet et solo pour chaque piste ; bascule **son original / pistes séparées**.
+- Préréglages **Sans guitare** (pour jouer à la place du guitariste, sur le vrai son), **Guitare seule**
+  (pour relever une partie), **Sans chant**, **Tout**, et touche <kbd>G</kbd> pour couper / remettre la guitare.
+- Les pistes restent **calées sur la vidéo** : pause, saut, boucle A–B, ralenti sans changer la hauteur, décompte.
+- Facultatif : il faut installer l'IA une fois (voir [Installation](#installation)).
+
 ### 🎼 Tonalité, gammes et manche
 - **Détection de la tonalité** dans le navigateur : chromagramme (FFT), avec estimation de l'accordage
   pour les morceaux accordés un peu haut ou bas, et corrélation avec les profils Albrecht–Shanahan sur les 24 tonalités.
@@ -98,14 +109,8 @@ Page `outils.html`.
   - Corde reconnue automatiquement ou choisie, et **note de référence** jouée au double-clic.
 
 ### 🧪 En cours de test (branches)
-Ces fonctions sont terminées mais pas encore essayées en conditions réelles. Elles seront fusionnées dans `main` ensuite.
+Cette fonction est terminée mais pas encore au point en conditions réelles. Elle sera fusionnée dans `main` ensuite.
 
-- **[`separation-guitare`](../../tree/separation-guitare) : pistes séparées par IA.**
-  Le vrai son du morceau est découpé par **Demucs** (`htdemucs_6s`) en batterie, basse, chant, **guitare**,
-  piano et reste. Le calcul se fait une seule fois par morceau, en ~30 s avec une carte graphique NVIDIA.
-  - Mixeur avec volume, muet et solo par piste.
-  - Préréglages **Sans guitare**, **Guitare seule**, **Sans chant**, et touche <kbd>G</kbd>.
-  - Les pistes restent calées sur la vidéo (boucle, ralenti, décompte).
 - **[`enregistrement`](../../tree/enregistrement) : me filmer.**
   Webcam + micro, avec le traitement « visio » désactivé pour garder le son de la guitare. Vumètre, départ différé,
   morceau en fond avec son clip en incrustation.
