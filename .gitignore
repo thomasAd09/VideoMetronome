@@ -6,3 +6,6 @@ stems/
 __pycache__/
 *.pyc
 *.tmp
+# prises filmées en attente de montage et vidéos exportées (si pas de dossier Vidéos)
+prises/
+enregistrements/

@@ -1,0 +1,478 @@
+// Me filmer : webcam + micro (+ morceau en fond), puis montage de la prise et export sur le PC.
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const fmt = (t, dec = false) => {
+  if (!isFinite(t)) t = 0;
+  const m = Math.floor(t / 60), s = t - m * 60;
+  return `${m}:${(dec ? s.toFixed(1) : Math.floor(s).toString()).padStart(dec ? 4 : 2, "0")}`;
+};
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const KEY = "rec-settings";
+const cfg = { cam: "", mic: "", quality: "720", mirror: true, delay: "3", gain: 1, song: "", songStart: 0,
+              songVol: 0.8, songInRec: true, songShow: true, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
+const saveCfg = () => localStorage.setItem(KEY, JSON.stringify(cfg));
+
+// =========================================================== caméra & micro
+const cam = $("cam");
+let stream = null, ctx = null, micSrc = null, micGain = null, analyser = null, dest = null;
+let songNodes = null, SONGS = [];
+const songV = $("songV");
+
+function ensureCtx() {
+  if (!ctx) {
+    ctx = new AudioContext();
+    dest = ctx.createMediaStreamDestination();
+    micGain = ctx.createGain(); micGain.gain.value = cfg.gain;
+    analyser = ctx.createAnalyser(); analyser.fftSize = 2048;
+    micGain.connect(dest); micGain.connect(analyser);
+  }
+  if (ctx.state === "suspended") ctx.resume();
+}
+function ensureSongNodes() {
+  if (songNodes || !ctx) return;
+  const src = ctx.createMediaElementSource(songV);       // une seule fois par élément
+  const hear = ctx.createGain(), rec = ctx.createGain();
+  src.connect(hear).connect(ctx.destination);
+  src.connect(rec).connect(dest);
+  songNodes = { hear, rec };
+  applySongVol();
+}
+function applySongVol() {
+  if (!songNodes) { songV.volume = cfg.songVol; return; }
+  songV.volume = 1;
+  songNodes.hear.gain.value = cfg.songVol;
+  songNodes.rec.gain.value = cfg.songInRec ? cfg.songVol : 0;
+}
+
+function stopCam() {
+  stream?.getTracks().forEach(t => t.stop());
+  stream = null; cam.srcObject = null;
+  micSrc?.disconnect(); micSrc = null;
+  $("camOff").hidden = false; $("recBtn").disabled = true;
+}
+async function startCam() {
+  ensureCtx(); ensureSongNodes();
+  stream?.getTracks().forEach(t => t.stop());
+  const h = +cfg.quality;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { deviceId: cfg.cam ? { ideal: cfg.cam } : undefined, width: { ideal: h * 16 / 9 }, height: { ideal: h }, frameRate: { ideal: 30 } },
+      audio: { deviceId: cfg.mic ? { ideal: cfg.mic } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+  } catch (e) {
+    stopCam();
+    recStatus(e.name === "NotAllowedError"
+      ? "Accès refusé. Clique sur l'icône 🔒 / caméra à gauche de l'adresse, autorise la caméra et le micro, puis recharge la page."
+      : e.name === "NotReadableError"
+      ? "La caméra ou le micro est déjà utilisé par un autre logiciel (Teams, Zoom, Discord, OBS…). Ferme-le et réessaie."
+      : e.name === "NotFoundError" ? "Aucune caméra ou aucun micro trouvé." : "Caméra indisponible : " + e.message, "err");
+    return false;
+  }
+  cam.srcObject = new MediaStream(stream.getVideoTracks());
+  micSrc?.disconnect();
+  if (stream.getAudioTracks().length) { micSrc = ctx.createMediaStreamSource(stream); micSrc.connect(micGain); }
+  $("camOff").hidden = true; $("recBtn").disabled = false;
+  recStatus("");
+  await fillDevices();
+  return true;
+}
+async function fillDevices() {
+  const list = await navigator.mediaDevices.enumerateDevices();
+  const cur = { videoinput: stream?.getVideoTracks()[0]?.getSettings().deviceId,
+                audioinput: stream?.getAudioTracks()[0]?.getSettings().deviceId };
+  for (const [sel, kind] of [[$("camSel"), "videoinput"], [$("micSel"), "audioinput"]]) {
+    sel.innerHTML = "";
+    list.filter(d => d.kind === kind).forEach((d, k) =>
+      sel.add(new Option(d.label || `${kind === "videoinput" ? "Caméra" : "Micro"} ${k + 1}`, d.deviceId)));
+    if (cur[kind]) sel.value = cur[kind];
+  }
+}
+$("camStart").onclick = startCam;
+$("camSel").onchange = e => { cfg.cam = e.target.value; saveCfg(); startCam(); };
+$("micSel").onchange = e => { cfg.mic = e.target.value; saveCfg(); startCam(); };
+$("quality").onchange = e => { cfg.quality = e.target.value; saveCfg(); if (stream) startCam(); };
+$("mirror").onchange = e => { cfg.mirror = e.target.checked; saveCfg(); cam.classList.toggle("mirror", cfg.mirror); };
+$("micGain").oninput = e => { cfg.gain = +e.target.value; saveCfg(); if (micGain) micGain.gain.value = cfg.gain; };
+$("delay").onchange = e => { cfg.delay = e.target.value; saveCfg(); e.target.blur(); };
+
+// vumètre : la barre grise recule quand le son monte ; trait blanc = crête récente
+let peakHold = -100, peakAt = 0, loudAt = 0, clipAt = 0;
+const buf = new Float32Array(2048);
+(function meter() {
+  requestAnimationFrame(meter);
+  if (!analyser || !micSrc) return;
+  analyser.getFloatTimeDomainData(buf);
+  let pk = 0; for (const x of buf) pk = Math.max(pk, Math.abs(x));
+  const db = 20 * Math.log10(pk + 1e-9), now = performance.now();
+  const pct = v => Math.max(0, Math.min(100, (v + 60) / 60 * 100));
+  $("meterFill").style.left = pct(db) + "%";
+  if (db > peakHold || now - peakAt > 1500) { peakHold = db; peakAt = now; }
+  $("meterPeak").style.left = `calc(${pct(peakHold)}% - 2px)`;
+  if (db > -1) clipAt = now;
+  if (db > -40) loudAt = now;
+  $("meterHint").textContent = now - clipAt < 2000 ? "⚠ Trop fort : baisse le gain (⚙)"
+    : now - loudAt > 4000 ? "Micro très faible ou coupé ?" : "";
+})();
+
+// =========================================================== morceau en fond
+async function loadSongs() {
+  try { SONGS = await (await fetch("/api/songs")).json(); } catch { SONGS = []; }
+  for (const s of SONGS) $("songSel").add(new Option(`${s.title} — ${s.bpm} BPM`, s.id));
+  if (cfg.song && SONGS.some(s => s.id === cfg.song)) $("songSel").value = cfg.song; else cfg.song = "";
+  selectSong(false);
+}
+function curSong() { return SONGS.find(s => s.id === cfg.song) || null; }
+function selectSong(resetStart = true) {
+  const s = curSong();
+  $("songOpts").hidden = $("songHint").hidden = !s;
+  if (resetStart) cfg.songStart = 0;
+  $("songStart").value = cfg.songStart;
+  if (s) {
+    if (!songV.src.endsWith(s.file)) songV.src = s.file;
+    songV.addEventListener("loadedmetadata", () => { songV.currentTime = cfg.songStart; }, { once: true });
+  } else { songV.pause(); songV.removeAttribute("src"); songV.load(); }
+  songV.controls = true;
+  $("songPip").hidden = !s || !cfg.songShow;
+  applySongVol(); saveCfg();
+}
+$("songSel").onchange = e => { cfg.song = e.target.value; selectSong(); e.target.blur(); };
+$("songStart").onchange = e => { cfg.songStart = Math.max(0, +e.target.value || 0); songV.currentTime = cfg.songStart; saveCfg(); };
+$("songHere").onclick = () => { cfg.songStart = Math.round(songV.currentTime * 10) / 10; $("songStart").value = cfg.songStart; songV.pause(); saveCfg(); };
+$("songVol").oninput = e => { cfg.songVol = +e.target.value; applySongVol(); saveCfg(); };
+$("songInRec").onchange = e => { cfg.songInRec = e.target.checked; applySongVol(); saveCfg(); };
+$("songShow").onchange = e => { cfg.songShow = e.target.checked; $("songPip").hidden = !curSong() || !cfg.songShow; saveCfg(); };
+
+// =========================================================== enregistrement
+let rec = null, chunks = [], recT0 = 0, countdown = null, songMeta = null, uploading = false, lastBlob = null;
+function pickMime() {
+  return ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"]
+    .find(t => window.MediaRecorder?.isTypeSupported(t)) || "";
+}
+function recStatus(html, kind = "") { const el = $("recStatus"); el.innerHTML = html; el.className = "hint " + kind; }
+
+function onRecButton() {
+  if (rec) return stopRec();
+  if (countdown) return cancelCountdown();
+  if (!stream || uploading) return;
+  ensureCtx();
+  let n = +cfg.delay;
+  if (!n) return beginRec();
+  const box = $("recCount"); box.hidden = false; box.textContent = n;
+  $("recBtn").textContent = "✕ Annuler le départ";
+  countdown = setInterval(() => {
+    n--;
+    if (n > 0) { box.textContent = n; return; }
+    cancelCountdown(); beginRec();
+  }, 1000);
+}
+function cancelCountdown() {
+  clearInterval(countdown); countdown = null;
+  $("recCount").hidden = true; $("recBtn").textContent = "⏺ Enregistrer";
+}
+function beginRec() {
+  const mime = pickMime();
+  if (!window.MediaRecorder) return recStatus("Ce navigateur ne sait pas enregistrer la vidéo. Utilise Chrome, Edge ou Firefox.", "err");
+  const tracks = [...stream.getVideoTracks(), ...dest.stream.getAudioTracks()];
+  chunks = [];
+  rec = new MediaRecorder(new MediaStream(tracks), {
+    mimeType: mime || undefined, audioBitsPerSecond: 192000,
+    videoBitsPerSecond: cfg.quality === "1080" ? 10e6 : 6e6 });
+  rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  rec.onstop = () => upload(new Blob(chunks, { type: rec.mimeType || mime || "video/webm" }));
+  rec.start(1000);
+  recT0 = performance.now();
+  const s = curSong();
+  songMeta = s ? { id: s.id, title: s.title, start: cfg.songStart } : null;
+  if (s) { songV.controls = false; songV.currentTime = cfg.songStart; songV.play().catch(() => {}); }
+  $("recBadge").hidden = false;
+  $("recBtn").textContent = "⏹ Arrêter"; $("recBtn").classList.add("on");
+  for (const id of ["camSel", "micSel", "quality", "songSel"]) $(id).disabled = true;
+  recStatus("");
+}
+setInterval(() => { if (rec) $("recTime").textContent = fmt((performance.now() - recT0) / 1000); }, 250);
+function stopRec() {
+  const r = rec; rec = null;
+  r.stop();
+  songV.pause(); songV.controls = true;
+  $("recBadge").hidden = true; $("recTime").textContent = "0:00";
+  $("recBtn").textContent = "⏺ Enregistrer"; $("recBtn").classList.remove("on");
+  for (const id of ["camSel", "micSel", "quality", "songSel"]) $(id).disabled = false;
+}
+
+function upload(blob) {
+  lastBlob = blob; uploading = true; $("recBtn").disabled = true;
+  recStatus("Envoi de la prise… 0 %");
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", "/api/takes");
+  xhr.setRequestHeader("Content-Type", blob.type);
+  xhr.setRequestHeader("X-Take-Meta", encodeURIComponent(JSON.stringify({ song: songMeta })));
+  xhr.upload.onprogress = e => { if (e.lengthComputable) recStatus(`Envoi de la prise… ${Math.round(100 * e.loaded / e.total)} %`); };
+  xhr.upload.onload = () => recStatus("Préparation du montage…");
+  const fail = msg => {
+    uploading = false; $("recBtn").disabled = !stream;
+    recStatus(`${esc(msg)} <button class="small" id="retryUp">Réessayer</button>
+      <a class="small" id="dlUp" download="prise.${blob.type.includes("mp4") ? "mp4" : "webm"}">Télécharger la prise brute</a>`, "err");
+    $("retryUp").onclick = () => upload(lastBlob);
+    $("dlUp").href = URL.createObjectURL(lastBlob);
+  };
+  xhr.onload = () => {
+    let data = {}; try { data = JSON.parse(xhr.responseText); } catch {}
+    if (xhr.status !== 200) return fail(data.error || "L'envoi a échoué.");
+    uploading = false; lastBlob = null; recStatus("");
+    openEditor(data);
+  };
+  xhr.onerror = () => fail("Le serveur ne répond pas.");
+  xhr.send(blob);
+}
+$("recBtn").onclick = e => { onRecButton(); e.currentTarget.blur(); };
+addEventListener("beforeunload", e => { if (rec || uploading) { e.preventDefault(); e.returnValue = ""; } });
+
+// prises en attente
+async function loadTakes() {
+  let list = [];
+  try { list = await (await fetch("/api/takes")).json(); } catch {}
+  $("takesBox").hidden = !list.length;
+  $("takes").innerHTML = list.map(t => `<div class="take">
+      <span class="t-info"><b>${new Date(t.created * 1000).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}</b>
+        · ${fmt(t.duration)}${t.song ? " · 🎵 " + esc(t.song.title) : ""}
+        ${t.exported?.length ? "<small>· déjà enregistrée</small>" : ""}</span>
+      <button class="small" data-open="${t.id}">✂ Monter</button>
+      <button class="small danger" data-del="${t.id}">Jeter</button></div>`).join("");
+  $("takes").querySelectorAll("[data-open]").forEach(b => b.onclick = async () =>
+    openEditor(await (await fetch("/api/takes/" + b.dataset.open)).json()));
+  $("takes").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+    if (!confirm("Jeter cette prise ? Elle sera effacée.")) return;
+    await fetch("/api/takes/" + b.dataset.del, { method: "DELETE" });
+    localStorage.removeItem("prise-" + b.dataset.del);
+    loadTakes();
+  });
+}
+
+// =========================================================== montage
+const take = $("take"), canvas = $("tlCanvas");
+let T = null, st = null, hist = [];
+const dur = () => T?.duration || 0;
+const saveSt = () => T && localStorage.setItem("prise-" + T.id, JSON.stringify(st));
+
+function openEditor(t) {
+  if (!t || t.error) return recStatus(t?.error || "Prise introuvable", "err");
+  stopCam(); cancelCountdown();
+  T = t; hist = [];
+  $("recView").hidden = true; $("editView").hidden = false;
+  $("edTitle").textContent = "Montage — " + new Date(t.created * 1000).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })
+    + (t.song ? " · " + t.song.title : "");
+  $("edName").value = t.default_name || "Prise";
+  $("edProg").hidden = true; edStatus("");
+  $("edSave").disabled = false;
+  take.src = t.file;
+  const saved = localStorage.getItem("prise-" + t.id);
+  st = saved ? JSON.parse(saved) : Montage.fresh();
+  if (!saved) {
+    const r = Montage.autoTrim(st, t.peaks, 20, dur());
+    if (r) {
+      hist.push(st); st = r.st;
+      edStatus(`✨ J'ai enlevé les blancs : le début (avant ${fmt(r.start, true)}) et la fin (après ${fmt(r.end, true)}). ` +
+        "↶ Annuler pour tout garder.");
+      take.addEventListener("loadedmetadata", () => { take.currentTime = r.start; }, { once: true });
+    }
+  }
+  saveSt(); draw(); scrollTo({ top: 0 });
+}
+function backToCam() {
+  take.pause(); take.removeAttribute("src"); take.load();
+  T = null;
+  $("editView").hidden = true; $("recView").hidden = false;
+  loadTakes(); startCam();
+}
+$("edBack").onclick = backToCam;
+
+function change(next) {
+  if (next === st) return;
+  hist.push(st); if (hist.length > 100) hist.shift();
+  st = next; saveSt(); draw();
+}
+function undo() { if (hist.length) { st = hist.pop(); saveSt(); draw(); } }
+function edStatus(html, kind = "") { const el = $("edStatus"); el.innerHTML = html; el.className = "hint " + kind; }
+
+$("edCut").onclick = () => change(Montage.cut(st, take.currentTime, dur()));
+$("edToggle").onclick = () => change(Montage.toggle(st, Montage.indexAt(st, take.currentTime)));
+$("edUndo").onclick = undo;
+$("edReset").onclick = () => change(Montage.fresh());
+$("edAuto").onclick = () => {
+  const r = Montage.autoTrim(Montage.fresh(), T.peaks, 20, dur());
+  if (!r) return edStatus("Je ne trouve pas de blanc net au début ou à la fin.");
+  change(r.st); take.currentTime = r.start;
+  edStatus(`✨ Gardé de ${fmt(r.start, true)} à ${fmt(r.end, true)}.`);
+};
+$("edPlay").onclick = () => take.paused ? take.play() : take.pause();
+take.addEventListener("play", () => { $("edPlay").textContent = "⏸ Pause"; });
+take.addEventListener("pause", () => { $("edPlay").textContent = "▶ Lire"; });
+take.addEventListener("click", () => take.paused ? take.play() : take.pause());
+
+// frise : volume du son, parties gardées (vert) / supprimées (rouge), coupes, tête de lecture
+function draw() {
+  if (!T) return;
+  const dpr = devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
+  if (canvas.width !== Math.round(W * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); }
+  const g = canvas.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  const D = dur() || 1, x = t => t / D * W;
+  const segs = Montage.segments(st, D);
+  for (const s of segs) {
+    g.fillStyle = s.keep ? "#1d3528" : "#3a1d22";
+    g.fillRect(x(s.a), 0, x(s.b) - x(s.a), H);
+    if (!s.keep) {                                    // hachures
+      g.save(); g.beginPath(); g.rect(x(s.a), 0, x(s.b) - x(s.a), H); g.clip();
+      g.strokeStyle = "rgba(255,120,120,.18)"; g.lineWidth = 6;
+      for (let k = x(s.a) - H; k < x(s.b); k += 16) { g.beginPath(); g.moveTo(k, H); g.lineTo(k + H, 0); g.stroke(); }
+      g.restore();
+    }
+  }
+  const P = T.peaks || [], pps = 20;
+  for (let px = 0; px < W; px++) {
+    const i0 = Math.floor(px / W * D * pps), i1 = Math.max(i0 + 1, Math.floor((px + 1) / W * D * pps));
+    let m = 0; for (let i = i0; i < i1 && i < P.length; i++) m = Math.max(m, P[i]);
+    const h = Math.max(1, m / 100 * (H - 10));
+    const keep = segs[Montage.indexAt(st, (px + 0.5) / W * D)]?.keep;
+    g.fillStyle = keep ? "#6fbf8e" : "#7a4a4e";
+    g.fillRect(px, (H - h) / 2, 1, h);
+  }
+  const cur = Montage.indexAt(st, take.currentTime), cs = segs[cur];
+  if (cs) { g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = 2; g.strokeRect(x(cs.a) + 1, 1, x(cs.b) - x(cs.a) - 2, H - 2); }
+  g.fillStyle = "#fff";
+  for (const c of st.cuts) {
+    g.fillRect(x(c) - 1, 0, 2, H);
+    g.beginPath(); g.moveTo(x(c) - 6, 0); g.lineTo(x(c) + 6, 0); g.lineTo(x(c), 8); g.fill();
+  }
+  g.fillStyle = "#ff8a5c"; g.fillRect(x(take.currentTime) - 1, 0, 2, H);
+
+  const k = Montage.kept(st, D), tot = k.reduce((a, [p, q]) => a + q - p, 0);
+  $("edSummary").textContent = k.length
+    ? `Gardé : ${k.length} partie${k.length > 1 ? "s" : ""}, ${fmt(tot, true)} sur ${fmt(D, true)}` : "Tout est supprimé";
+  $("edModeBox").hidden = k.length < 2;
+  $("edSave").disabled = !k.length;
+  $("edToggle").textContent = cs && !cs.keep ? "↩ Garder cette partie" : "🗑 Supprimer cette partie";
+  $("edPos").textContent = fmt(take.currentTime, true);
+  $("edDur").textContent = fmt(D, true);
+}
+addEventListener("resize", draw);
+
+// lecture : met à jour la frise et saute les parties supprimées (aperçu du résultat)
+(function loop() {
+  requestAnimationFrame(loop);
+  if (!T || $("editView").hidden) return;
+  if (!take.paused && $("edSkip").checked && !dragging) {
+    const s = Montage.segments(st, dur())[Montage.indexAt(st, take.currentTime)];
+    if (s && !s.keep) {
+      const n = Montage.nextKept(st, dur(), take.currentTime);
+      if (n == null) take.pause(); else take.currentTime = n;
+    }
+  }
+  draw();
+})();
+
+// souris : clic = se placer, glisser une coupe = la déplacer, double-clic = enlever la coupe / garder-supprimer la partie
+let dragging = null;
+const tAt = e => { const r = canvas.getBoundingClientRect(); return Math.max(0, Math.min(dur(), (e.clientX - r.left) / r.width * dur())); };
+const tol = () => 7 / canvas.clientWidth * dur();
+canvas.addEventListener("pointerdown", e => {
+  if (!T) return;
+  canvas.setPointerCapture(e.pointerId);
+  const t = tAt(e), k = Montage.nearestCut(st, t, tol());
+  if (k >= 0) { dragging = { k, before: st }; take.pause(); }
+  else { dragging = { seek: true }; take.currentTime = t; }
+});
+canvas.addEventListener("pointermove", e => {
+  if (!dragging) {
+    canvas.style.cursor = T && Montage.nearestCut(st, tAt(e), tol()) >= 0 ? "ew-resize" : "pointer";
+    return;
+  }
+  const t = tAt(e);
+  if (dragging.seek) take.currentTime = t;
+  else { st = Montage.moveCut(st, dragging.k, t, dur()); take.currentTime = st.cuts[dragging.k]; }
+});
+canvas.addEventListener("pointerup", () => {
+  if (dragging && !dragging.seek && dragging.before !== st) { hist.push(dragging.before); saveSt(); }
+  dragging = null;
+});
+canvas.addEventListener("dblclick", e => {
+  const t = tAt(e), k = Montage.nearestCut(st, t, tol());
+  change(k >= 0 ? Montage.removeCut(st, k) : Montage.toggle(st, Montage.indexAt(st, t)));
+});
+
+// export
+$("edSave").onclick = async () => {
+  const segments = Montage.kept(st, dur());
+  if (!segments.length) return;
+  const mode = document.querySelector("input[name=edMode]:checked").value;
+  $("edSave").disabled = true; $("edProg").hidden = false; $("edProg").firstElementChild.style.width = "0";
+  edStatus("Préparation…");
+  take.pause();
+  const id = T.id, del = $("edDelete").checked;
+  try {
+    const r = await fetch(`/api/takes/${id}/export`, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ segments, mode, name: $("edName").value, delete: del }) });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || "Erreur");
+    while (true) {
+      await new Promise(res => setTimeout(res, 600));
+      const j = await (await fetch("/api/job/" + data.job)).json();
+      if (j.state === "error") throw new Error(j.message);
+      $("edProg").firstElementChild.style.width = (j.progress || 0) + "%";
+      if (j.state !== "done") { edStatus(j.message); continue; }
+      if (del) localStorage.removeItem("prise-" + id);
+      edStatus(`✅ Enregistré dans <b>${esc(j.folder)}</b> :<ul class="ed-files">${j.files.map(f => `<li>${esc(f.split("\\").pop())}</li>`).join("")}</ul>
+        <button class="small" id="edOpen">📂 Ouvrir le dossier</button> <button id="edNew">🎥 Nouvelle prise</button>`, "ok");
+      $("edOpen").onclick = () => fetch("/api/recordings/open", { method: "POST" });
+      $("edNew").onclick = backToCam;
+      if (!del) $("edSave").disabled = false;
+      break;
+    }
+  } catch (err) {
+    edStatus(err.message === "Failed to fetch" ? "Le serveur ne répond pas." : err.message, "err");
+    $("edSave").disabled = false;
+  } finally { $("edProg").hidden = true; }
+};
+$("edDiscard").onclick = async () => {
+  if (!confirm("Jeter cette prise ? Elle sera effacée.")) return;
+  await fetch("/api/takes/" + T.id, { method: "DELETE" });
+  localStorage.removeItem("prise-" + T.id);
+  backToCam();
+};
+
+// =========================================================== clavier
+document.addEventListener("keydown", e => {
+  const tag = e.target.tagName;
+  if (tag === "SELECT" || tag === "TEXTAREA" || (tag === "INPUT" && !["checkbox", "radio", "range"].includes(e.target.type))) return;
+  if (!$("editView").hidden) {
+    if (e.ctrlKey && (e.key === "z" || e.key === "Z")) { e.preventDefault(); return undo(); }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key;
+    if (k === " ") { e.preventDefault(); e.target.blur?.(); take.paused ? take.play() : take.pause(); }
+    else if (k === "c" || k === "C") $("edCut").click();
+    else if (k === "x" || k === "X" || k === "Delete") $("edToggle").click();
+    else if (k === "ArrowLeft") take.currentTime = Math.max(0, take.currentTime - 1);
+    else if (k === "ArrowRight") take.currentTime = Math.min(dur(), take.currentTime + 1);
+    else if (k === ",") take.currentTime = Math.max(0, take.currentTime - 0.1);
+    else if (k === ".") take.currentTime = Math.min(dur(), take.currentTime + 0.1);
+    else return;
+    e.preventDefault();
+  } else {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "r" || e.key === "R") { e.preventDefault(); onRecButton(); }
+    else if (e.key === "Escape" && countdown) cancelCountdown();
+  }
+});
+
+// =========================================================== démarrage
+// le son ne peut démarrer qu'après un premier clic sur la page (règle des navigateurs)
+document.addEventListener("pointerdown", () => { if (ctx?.state === "suspended") ctx.resume(); });
+$("mirror").checked = cfg.mirror; cam.classList.toggle("mirror", cfg.mirror);
+$("quality").value = cfg.quality; $("delay").value = cfg.delay; $("micGain").value = cfg.gain;
+$("songVol").value = cfg.songVol; $("songInRec").checked = cfg.songInRec; $("songShow").checked = cfg.songShow;
+fetch("/api/recordings").then(r => r.json()).then(d => { $("folderName").textContent = d.folder; }).catch(() => {});
+loadSongs(); loadTakes();
+// si l'autorisation a déjà été donnée, on allume la caméra tout de suite
+navigator.permissions?.query({ name: "camera" }).then(p => { if (p.state === "granted") startCam(); }).catch(() => {});
+})();
