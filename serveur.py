@@ -98,23 +98,6 @@ class Handler(BaseHTTPRequestHandler):
                 pass  # le navigateur a annulé (saut dans la vidéo)
 
     def static_path(self, urlpath):
-        urlpath = urlpath.split("?", 1)[0]
-        if urlpath == "/":
-            urlpath = "/index.html"
-        if urlpath.startswith("/songs/") and urlpath.endswith(".mp4"):
-            base, rel = ajouter.SONGS_DIR, urlpath[len("/songs/"):]
-        elif re.match(r"^/prises/[a-f0-9]{12}\.(webm|mp4)$", urlpath):
-            base, rel = prises.TAKES_DIR, urlpath[len("/prises/"):]
-        elif re.match(r"^/stems/[A-Za-z0-9_-]+/[a-z]+\.m4a$", urlpath):
-            base, rel = ajouter.STEMS_DIR, urlpath[len("/stems/"):]
-        else:
-            base, rel = WEB, urlpath.lstrip("/")
-        full = os.path.realpath(os.path.join(base, rel))
-        if not full.startswith(os.path.realpath(base) + os.sep) or not os.path.isfile(full):
-            return None
-        return full
-
-    def static_path(self, urlpath):
         if urlpath == "/":
             urlpath = "/index.html"
         m = re.match(r"^/m/([a-z0-9-]+)/([A-Za-z0-9_.-]+)$", urlpath)

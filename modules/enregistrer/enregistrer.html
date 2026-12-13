@@ -41,6 +41,9 @@
       <div class="rec-row">
         <select id="songSel"><option value="">— aucun (juste moi) —</option></select>
         <span id="songOpts" hidden>
+          <label id="songModeBox" title="Pistes séparées par l'IA (module Pistes) : tu joues à la place du guitariste">Son
+            <select id="songMode"><option value="noguitar">🎸 sans guitare</option><option value="original">original</option></select></label>
+          <span class="hint" id="songNoStems" title="Ouvre le morceau dans Morceaux et lance la séparation (module Pistes séparées par IA)">sans guitare : sépare d'abord les pistes</span>
           <label title="Le morceau repart d'ici à chaque prise">Départ à <input id="songStart" type="number" min="0" step="0.5" value="0"> s</label>
           <button class="small" id="songHere" title="Prendre la position actuelle du morceau">Position actuelle</button>
           <label>Volume <input id="songVol" type="range" min="0" max="1" step="0.01" value="0.8"></label>

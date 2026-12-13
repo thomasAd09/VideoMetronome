@@ -10,7 +10,7 @@ const fmt = (t, dec = false) => {
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const KEY = "rec-settings";
 const cfg = { cam: "", mic: "", quality: "720", mirror: true, delay: "3", gain: 1, song: "", songStart: 0,
-              songVol: 0.8, songInRec: true, songShow: true, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
+              songVol: 0.8, songInRec: true, songShow: true, songMode: "noguitar", ...JSON.parse(localStorage.getItem(KEY) || "{}") };
 const saveCfg = () => localStorage.setItem(KEY, JSON.stringify(cfg));
 
 // =========================================================== caméra & micro
@@ -29,21 +29,69 @@ function ensureCtx() {
   }
   if (ctx.state === "suspended") ctx.resume();
 }
+// Son du morceau : celui de la vidéo, ou les pistes séparées par l'IA sans la guitare.
+// Les deux passent par « mix », puis vers le casque (hear) et vers la vidéo enregistrée (rec).
 function ensureSongNodes() {
   if (songNodes || !ctx) return;
   const src = ctx.createMediaElementSource(songV);       // une seule fois par élément
-  const hear = ctx.createGain(), rec = ctx.createGain();
-  src.connect(hear).connect(ctx.destination);
-  src.connect(rec).connect(dest);
-  songNodes = { hear, rec };
+  const vid = ctx.createGain(), mix = ctx.createGain(), hear = ctx.createGain(), rec = ctx.createGain();
+  src.connect(vid).connect(mix);
+  mix.connect(hear).connect(ctx.destination);
+  mix.connect(rec).connect(dest);
+  songNodes = { vid, mix, hear, rec };
+  for (const a of Object.values(stemAud)) connectStem(a);
   applySongVol();
 }
 function applySongVol() {
-  if (!songNodes) { songV.volume = cfg.songVol; return; }
+  const st = stemsOn();
+  if (!songNodes) {
+    songV.volume = st ? 0 : cfg.songVol;
+    for (const a of Object.values(stemAud)) a.volume = cfg.songVol;
+    return;
+  }
   songV.volume = 1;
+  songNodes.vid.gain.value = st ? 0 : 1;
   songNodes.hear.gain.value = cfg.songVol;
   songNodes.rec.gain.value = cfg.songInRec ? cfg.songVol : 0;
+  if (!st) pauseStems();
 }
+
+// ---------------------------------------------- pistes sans guitare (module Pistes)
+let stemAud = {};                                       // piste -> <audio>
+const hasNoGuitar = s => !!s?.stems?.includes("guitar") && s.stems.length > 1;
+function stemsOn() { return cfg.songMode === "noguitar" && Object.keys(stemAud).length > 0; }
+function connectStem(a) {
+  if (!songNodes || a._src) return;
+  a._src = ctx.createMediaElementSource(a); a._src.connect(songNodes.mix); a.volume = 1;
+}
+function buildStems(s) {
+  for (const a of Object.values(stemAud)) { a.pause(); a._src?.disconnect(); a.removeAttribute("src"); a.load(); }
+  stemAud = {};
+  if (!hasNoGuitar(s)) return;
+  for (const p of s.stems.filter(p => p !== "guitar")) {
+    const a = new Audio();
+    a.preload = "auto";
+    a.src = `/stems/${encodeURIComponent(s.id)}/${p}.m4a`;
+    a.onerror = () => recStatus("Impossible de lire les pistes séparées : le module « Pistes séparées par IA » est-il activé ?", "err");
+    stemAud[p] = a; connectStem(a);
+  }
+}
+function pauseStems() { for (const a of Object.values(stemAud)) a.pause(); }
+function syncStems(play) {
+  if (!stemsOn()) return;
+  for (const a of Object.values(stemAud)) {
+    a.currentTime = songV.currentTime;
+    if (play) a.play().catch(() => {});
+  }
+}
+songV.addEventListener("playing", () => syncStems(true));
+songV.addEventListener("seeking", () => syncStems(false));
+for (const ev of ["pause", "waiting", "ended"]) songV.addEventListener(ev, pauseStems);
+setInterval(() => {                                     // rattrape une éventuelle dérive
+  if (!stemsOn() || songV.paused) return;
+  for (const a of Object.values(stemAud))
+    if (!a.paused && Math.abs(a.currentTime - songV.currentTime) > 0.06) a.currentTime = songV.currentTime;
+}, 1000);
 
 function stopCam() {
   stream?.getTracks().forEach(t => t.stop());
@@ -126,6 +174,9 @@ function curSong() { return SONGS.find(s => s.id === cfg.song) || null; }
 function selectSong(resetStart = true) {
   const s = curSong();
   $("songOpts").hidden = $("songHint").hidden = !s;
+  $("songModeBox").hidden = !hasNoGuitar(s);
+  $("songNoStems").hidden = !s || hasNoGuitar(s);
+  buildStems(s);
   if (resetStart) cfg.songStart = 0;
   $("songStart").value = cfg.songStart;
   if (s) {
@@ -140,6 +191,7 @@ $("songSel").onchange = e => { cfg.song = e.target.value; selectSong(); e.target
 $("songStart").onchange = e => { cfg.songStart = Math.max(0, +e.target.value || 0); songV.currentTime = cfg.songStart; saveCfg(); };
 $("songHere").onclick = () => { cfg.songStart = Math.round(songV.currentTime * 10) / 10; $("songStart").value = cfg.songStart; songV.pause(); saveCfg(); };
 $("songVol").oninput = e => { cfg.songVol = +e.target.value; applySongVol(); saveCfg(); };
+$("songMode").onchange = e => { cfg.songMode = e.target.value; applySongVol(); syncStems(!songV.paused); saveCfg(); e.target.blur(); };
 $("songInRec").onchange = e => { cfg.songInRec = e.target.checked; applySongVol(); saveCfg(); };
 $("songShow").onchange = e => { cfg.songShow = e.target.checked; $("songPip").hidden = !curSong() || !cfg.songShow; saveCfg(); };
 
@@ -195,7 +247,7 @@ function beginRec() {
   rec.start(1000);
   recT0 = performance.now();
   const s = curSong();
-  songMeta = s ? { id: s.id, title: s.title, start: cfg.songStart } : null;
+  songMeta = s ? { id: s.id, title: s.title + (stemsOn() ? " (sans guitare)" : ""), start: cfg.songStart } : null;
   if (s) { songV.controls = false; songV.currentTime = cfg.songStart; songV.play().catch(() => {}); }
   $("recBadge").hidden = false;
   $("recBtn").textContent = "⏹ Arrêter"; $("recBtn").classList.add("on");
@@ -487,7 +539,7 @@ addEventListener("unhandledrejection", e => showError(e.reason?.message || Strin
 document.addEventListener("pointerdown", () => { if (ctx?.state === "suspended") ctx.resume(); });
 $("mirror").checked = cfg.mirror; cam.classList.toggle("mirror", cfg.mirror);
 $("quality").value = cfg.quality; $("delay").value = cfg.delay; $("micGain").value = cfg.gain;
-$("songVol").value = cfg.songVol; $("songInRec").checked = cfg.songInRec; $("songShow").checked = cfg.songShow;
+$("songMode").value = cfg.songMode; $("songVol").value = cfg.songVol; $("songInRec").checked = cfg.songInRec; $("songShow").checked = cfg.songShow;
 fetch("/api/recordings").then(r => r.json()).then(d => { $("folderName").textContent = d.folder; }).catch(() => {});
 loadSongs(); loadTakes();
 // si l'autorisation a déjà été donnée, on allume la caméra tout de suite

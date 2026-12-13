@@ -136,6 +136,8 @@ Page `enregistrer.html` : se filmer en jouant, puis garder seulement les bons pa
 - **Départ différé** (3, 5 ou 10 s) pour avoir le temps de prendre sa guitare ; touche <kbd>R</kbd>.
 - **Jouer sur un morceau** : il démarre en même temps que l'enregistrement, depuis le moment choisi,
   avec son clip en incrustation. Son du morceau mis directement dans la vidéo (idéal au casque) ou non.
+  Avec le module Pistes, le fond peut être la **version sans guitare** (pistes séparées par l'IA) :
+  tu joues à la place du guitariste, et la vidéo contient le morceau sans sa guitare + la tienne.
 - **Montage à l'arrêt** :
   - forme d'onde du son, pour repérer où l'on joue ;
   - **blancs du début et de la fin enlevés automatiquement** ;
