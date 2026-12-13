@@ -138,6 +138,8 @@ Page `enregistrer.html` : se filmer en jouant, puis garder seulement les bons pa
   avec son clip en incrustation. Son du morceau mis directement dans la vidéo (idéal au casque) ou non.
   Avec le module Pistes, le fond peut être la **version sans guitare** (pistes séparées par l'IA) :
   tu joues à la place du guitariste, et la vidéo contient le morceau sans sa guitare + la tienne.
+- **Métronome au choix** pendant la prise : calé sur le morceau (avec le calage fait dans la page Morceaux),
+  ou à tempo libre sans morceau. Clics au casque seulement, ou aussi dans la vidéo.
 - **Montage à l'arrêt** :
   - forme d'onde du son, pour repérer où l'on joue ;
   - **blancs du début et de la fin enlevés automatiquement** ;
