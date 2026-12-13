@@ -308,7 +308,9 @@ $("metroBpm").onchange = e => { cfg.metroBpm = Math.min(300, Math.max(30, +e.tar
 $("metroMeter").onchange = e => { cfg.metroMeter = Math.min(12, Math.max(1, Math.round(+e.target.value) || 4)); e.target.value = cfg.metroMeter; saveCfg(); };
 
 // =========================================================== enregistrement
-let rec = null, chunks = [], recT0 = 0, countdown = null, songMeta = null, uploading = false, lastBlob = null;
+let rec = null, chunks = [], recT0 = 0, countdown = null, uploads = 0, lastSpace = 0;
+let TAKES = [];                                         // prises sur le serveur (plus récente d'abord)
+const sessionTakes = new Set(), drop = new Set();       // prises de cette séance / décochées dans le tri
 function pickMime() {
   return ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"]
     .find(t => window.MediaRecorder?.isTypeSupported(t)) || "";
@@ -318,7 +320,7 @@ function recStatus(html, kind = "") { const el = $("recStatus"); el.innerHTML = 
 function onRecButton() {
   if (rec) return stopRec();
   if (countdown) return cancelCountdown();
-  if (!stream || uploading) return;
+  if (!stream || $("recView").hidden) return;
   ensureCtx();
   let n = +cfg.delay;
   if (!n) return beginRec();
@@ -350,83 +352,148 @@ function beginRec() {
   // « r » et non « rec » : rec est remis à null dès l'arrêt, avant que onstop arrive
   const mine = chunks;
   r.ondataavailable = e => { if (e.data.size) mine.push(e.data); };
+  const s = curSong();
+  const meta = { song: s ? { id: s.id, title: s.title + (stemsOn() ? " (sans guitare)" : ""), start: cfg.songStart } : null };
   r.onstop = () => {
     if (!mine.length) return recStatus("L'enregistrement est vide (aucune image reçue de la caméra).", "err");
-    upload(new Blob(mine, { type: r.mimeType || mime || "video/webm" }));
+    upload(new Blob(mine, { type: r.mimeType || mime || "video/webm" }), meta);
   };
   r.onerror = e => recStatus("Erreur pendant l'enregistrement : " + esc(e.error?.message || "inconnue"), "err");
   rec = r;
   rec.start(1000);
   recT0 = performance.now();
   mReset(); freeT0 = ctx.currentTime + 0.05;
-  const s = curSong();
-  songMeta = s ? { id: s.id, title: s.title + (stemsOn() ? " (sans guitare)" : ""), start: cfg.songStart } : null;
-  $("recBadge").hidden = false;
+  $("recBadge").hidden = false; $("toSort").disabled = true;
   $("recBtn").textContent = "⏹ Arrêter"; $("recBtn").classList.add("on");
   for (const id of ["camSel", "micSel", "quality", "songSel"]) $(id).disabled = true;
   recStatus("");
   if (s) { songV.controls = false; startSongWithCountIn(s); }
 }
 setInterval(() => { if (rec) $("recTime").textContent = fmt((performance.now() - recT0) / 1000); }, 250);
-function stopRec() {
+function stopRec(again = false) {
   const r = rec; rec = null;
   recStatus("Finalisation de la prise…");
   r.stop();
   mReset(); freeT0 = null; cancelSongStart();
-  songV.pause(); songV.controls = true;
+  songV.pause();
+  if (again) return;
+  songV.controls = true; $("toSort").disabled = false;
   $("recBadge").hidden = true; $("recTime").textContent = "0:00";
   $("recBtn").textContent = "⏺ Enregistrer"; $("recBtn").classList.remove("on");
   for (const id of ["camSel", "micSel", "quality", "songSel"]) $(id).disabled = false;
 }
 
-function upload(blob) {
-  lastBlob = blob; uploading = true; $("recBtn").disabled = true;
-  recStatus("Envoi de la prise… 0 %");
+// Espace deux fois pendant une prise : on la range et on en recommence une tout de suite
+// (sans le délai de départ ; le morceau repart, avec son décompte).
+function restartRec() {
+  if (!rec) return;
+  stopRec(true);
+  beginRec();
+  if (!songTimer) recStatus("🔁 Prise recommencée : la précédente est rangée dans les prises.");
+}
+
+// Les prises partent au serveur en arrière-plan : on peut enchaîner sans attendre.
+function upload(blob, meta) {
+  uploads++; sortUI();
+  const quiet = () => rec || countdown;                 // pas de message pendant une prise
+  if (!quiet()) recStatus("Envoi de la prise…");
   const xhr = new XMLHttpRequest();
   xhr.open("POST", "/api/takes");
   xhr.setRequestHeader("Content-Type", blob.type);
-  xhr.setRequestHeader("X-Take-Meta", encodeURIComponent(JSON.stringify({ song: songMeta })));
-  xhr.upload.onprogress = e => { if (e.lengthComputable) recStatus(`Envoi de la prise… ${Math.round(100 * e.loaded / e.total)} %`); };
-  xhr.upload.onload = () => recStatus("Préparation du montage…");
+  xhr.setRequestHeader("X-Take-Meta", encodeURIComponent(JSON.stringify(meta)));
+  xhr.upload.onprogress = e => { if (e.lengthComputable && !quiet()) recStatus(`Envoi de la prise… ${Math.round(100 * e.loaded / e.total)} %`); };
+  xhr.upload.onload = () => { if (!quiet()) recStatus("Préparation de la prise…"); };
   const fail = msg => {
-    uploading = false; $("recBtn").disabled = !stream;
-    recStatus(`${esc(msg)} <button class="small" id="retryUp">Réessayer</button>
+    uploads--; sortUI();
+    recStatus(`Une prise n'a pas pu être rangée : ${esc(msg)} <button class="small" id="retryUp">Réessayer</button>
       <a class="small" id="dlUp" download="prise.${blob.type.includes("mp4") ? "mp4" : "webm"}">Télécharger la prise brute</a>`, "err");
-    $("retryUp").onclick = () => upload(lastBlob);
-    $("dlUp").href = URL.createObjectURL(lastBlob);
+    $("retryUp").onclick = () => upload(blob, meta);
+    $("dlUp").href = URL.createObjectURL(blob);
   };
   xhr.onload = () => {
     let data = {}; try { data = JSON.parse(xhr.responseText); } catch {}
     if (xhr.status !== 200) return fail(data.error || "L'envoi a échoué.");
-    uploading = false; lastBlob = null; recStatus("");
-    openEditor(data);
+    uploads--; sessionTakes.add(data.id);
+    if (!quiet()) recStatus("✅ Prise rangée. <kbd>R</kbd> pour en faire une autre, ou <b>✂ Passer au montage</b> pour trier et monter tes prises.", "ok");
+    loadTakes();
   };
-  xhr.onerror = () => fail("Le serveur ne répond pas.");
+  xhr.onerror = () => fail("le serveur ne répond pas.");
   xhr.send(blob);
 }
 $("recBtn").onclick = e => { onRecButton(); e.currentTarget.blur(); };
-addEventListener("beforeunload", e => { if (rec || uploading) { e.preventDefault(); e.returnValue = ""; } });
+addEventListener("beforeunload", e => { if (rec || uploads) { e.preventDefault(); e.returnValue = ""; } });
 
-// prises en attente
+// =========================================================== tri des prises
 async function loadTakes() {
-  let list = [];
-  try { list = await (await fetch("/api/takes")).json(); } catch {}
-  $("takesBox").hidden = !list.length;
-  $("takes").innerHTML = list.map(t => `<div class="take">
-      <span class="t-info"><b>${new Date(t.created * 1000).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}</b>
-        · ${fmt(t.duration)}${t.song ? " · 🎵 " + esc(t.song.title) : ""}
-        ${t.exported?.length ? "<small>· déjà enregistrée</small>" : ""}</span>
-      <button class="small" data-open="${t.id}">✂ Monter</button>
-      <button class="small danger" data-del="${t.id}">Jeter</button></div>`).join("");
-  $("takes").querySelectorAll("[data-open]").forEach(b => b.onclick = async () =>
-    openEditor(await (await fetch("/api/takes/" + b.dataset.open)).json()));
-  $("takes").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
-    if (!confirm("Jeter cette prise ? Elle sera effacée.")) return;
-    await fetch("/api/takes/" + b.dataset.del, { method: "DELETE" });
-    localStorage.removeItem("prise-" + b.dataset.del);
-    loadTakes();
-  });
+  try { TAKES = await (await fetch("/api/takes")).json(); } catch { TAKES = []; }
+  for (const id of [...drop]) if (!TAKES.some(t => t.id === id)) drop.delete(id);
+  sortUI();
+  if (!$("sortView").hidden) renderSort();
 }
+function sortUI() {
+  const n = TAKES.length;
+  $("toSort").hidden = !n && !uploads;
+  $("takeCount").textContent = n ? `(${n})` : "";
+  $("sortPending").hidden = !uploads;
+  $("sortPending").textContent = uploads > 1 ? `${uploads} prises en cours de rangement…` : "Une prise en cours de rangement…";
+  $("sortDrop").hidden = !drop.size;
+  $("sortDrop").textContent = `🗑 Supprimer ${drop.size > 1 ? `les ${drop.size} prises décochées` : "la prise décochée"}`;
+  $("sortEmpty").hidden = n > 0 || uploads > 0;
+}
+const takeDate = t => new Date(t.created * 1000).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+let shownIds = "";
+function renderSort() {
+  const ids = TAKES.map(t => t.id).join();
+  if (ids !== shownIds) {                               // on ne recrée pas les vidéos sans raison
+    shownIds = ids;
+    const n = TAKES.length;
+    $("sortList").innerHTML = TAKES.map((t, i) => `<div class="scard" data-id="${t.id}">
+        <video preload="metadata" controls playsinline src="/${t.file}#t=0.5"></video>
+        <div class="s-info"><b>Prise ${n - i}</b>${sessionTakes.has(t.id) ? ' <span class="s-new">nouvelle</span>' : ""}
+          <br><small>${takeDate(t)} · ${fmt(t.duration)}${t.song ? " · 🎵 " + esc(t.song.title) : ""}
+          ${t.exported?.length ? " · déjà enregistrée sur le PC" : ""}</small></div>
+        <div class="s-act">
+          <label class="s-keep"><input type="checkbox" data-keep="${t.id}"> Garder</label>
+          <button class="small" data-open="${t.id}">✂ Monter</button>
+        </div></div>`).join("");
+    $("sortList").querySelectorAll("[data-open]").forEach(b => b.onclick = async () =>
+      openEditor(await (await fetch("/api/takes/" + b.dataset.open)).json()));
+    $("sortList").querySelectorAll("[data-keep]").forEach(c => c.onchange = () => {
+      c.checked ? drop.delete(c.dataset.keep) : drop.add(c.dataset.keep);
+      c.closest(".scard").classList.toggle("drop", !c.checked); sortUI();
+    });
+    // une seule vidéo joue à la fois
+    $("sortList").querySelectorAll("video").forEach(v => v.addEventListener("play", () =>
+      $("sortList").querySelectorAll("video").forEach(o => { if (o !== v) o.pause(); })));
+  }
+  $("sortList").querySelectorAll("[data-keep]").forEach(c => {
+    c.checked = !drop.has(c.dataset.keep); c.closest(".scard").classList.toggle("drop", !c.checked);
+  });
+  sortUI();
+}
+function stopSortVideos() {
+  $("sortList").querySelectorAll("video").forEach(v => { v.pause(); v.removeAttribute("src"); v.load(); });
+  shownIds = "";
+}
+function openSort() {
+  if (rec || countdown) return;
+  stopCam(); songV.pause();
+  take.pause(); take.removeAttribute("src"); take.load(); T = null;
+  $("recView").hidden = $("editView").hidden = true; $("sortView").hidden = false;
+  scrollTo({ top: 0 });
+  loadTakes().then(renderSort);
+}
+$("toSort").onclick = e => { e.currentTarget.blur(); openSort(); };
+$("sortBack").onclick = () => backToCam();
+$("sortDrop").onclick = async () => {
+  const ids = [...drop];
+  if (!ids.length || !confirm(`Supprimer ${ids.length > 1 ? `ces ${ids.length} prises` : "cette prise"} ? ${ids.length > 1 ? "Elles seront effacées" : "Elle sera effacée"}.`)) return;
+  for (const id of ids) {
+    await fetch("/api/takes/" + id, { method: "DELETE" });
+    localStorage.removeItem("prise-" + id); drop.delete(id);
+  }
+  loadTakes();
+};
 
 // =========================================================== montage
 const take = $("take"), canvas = $("tlCanvas");
@@ -436,9 +503,9 @@ const saveSt = () => T && localStorage.setItem("prise-" + T.id, JSON.stringify(s
 
 function openEditor(t) {
   if (!t || t.error) return recStatus(t?.error || "Prise introuvable", "err");
-  stopCam(); cancelCountdown();
+  stopCam(); cancelCountdown(); stopSortVideos();
   T = t; hist = [];
-  $("recView").hidden = true; $("editView").hidden = false;
+  $("recView").hidden = $("sortView").hidden = true; $("editView").hidden = false;
   $("edTitle").textContent = "Montage — " + new Date(t.created * 1000).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })
     + (t.song ? " · " + t.song.title : "");
   $("edName").value = t.default_name || "Prise";
@@ -460,11 +527,11 @@ function openEditor(t) {
 }
 function backToCam() {
   take.pause(); take.removeAttribute("src"); take.load();
-  T = null;
-  $("editView").hidden = true; $("recView").hidden = false;
-  loadTakes(); startCam();
+  T = null; stopSortVideos();
+  $("editView").hidden = $("sortView").hidden = true; $("recView").hidden = false;
+  recStatus(""); loadTakes(); startCam();
 }
-$("edBack").onclick = backToCam;
+$("edBack").onclick = openSort;
 
 function change(next) {
   if (next === st) return;
@@ -602,8 +669,10 @@ $("edSave").onclick = async () => {
       if (j.state !== "done") { edStatus(j.message); continue; }
       if (del) localStorage.removeItem("prise-" + id);
       edStatus(`✅ Enregistré dans <b>${esc(j.folder)}</b> :<ul class="ed-files">${j.files.map(f => `<li>${esc(f.split("\\").pop())}</li>`).join("")}</ul>
-        <button class="small" id="edOpen">📂 Ouvrir le dossier</button> <button id="edNew">🎥 Nouvelle prise</button>`, "ok");
+        <button class="small" id="edOpen">📂 Ouvrir le dossier</button> <button id="edList">✂ Autres prises</button>
+        <button class="small" id="edNew">🎥 Nouvelle prise</button>`, "ok");
       $("edOpen").onclick = () => fetch("/api/recordings/open", { method: "POST" });
+      $("edList").onclick = openSort;
       $("edNew").onclick = backToCam;
       if (!del) $("edSave").disabled = false;
       break;
@@ -617,7 +686,7 @@ $("edDiscard").onclick = async () => {
   if (!confirm("Jeter cette prise ? Elle sera effacée.")) return;
   await fetch("/api/takes/" + T.id, { method: "DELETE" });
   localStorage.removeItem("prise-" + T.id);
-  backToCam();
+  openSort();
 };
 
 // =========================================================== clavier
@@ -637,10 +706,17 @@ document.addEventListener("keydown", e => {
     else if (k === ".") take.currentTime = Math.min(dur(), take.currentTime + 0.1);
     else return;
     e.preventDefault();
-  } else {
+  } else if (!$("recView").hidden) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "r" || e.key === "R") { e.preventDefault(); onRecButton(); }
     else if (e.key === "Escape" && countdown) cancelCountdown();
+    else if (e.key === " " && rec) {                    // Espace, Espace : recommencer la prise
+      e.preventDefault(); e.target.blur?.();
+      if (e.repeat) return;
+      const now = performance.now();
+      if (now - lastSpace < 600) { lastSpace = 0; restartRec(); }
+      else { lastSpace = now; recStatus("Encore <kbd>Espace</kbd> pour recommencer la prise…"); }
+    }
   }
 });
 

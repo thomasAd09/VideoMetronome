@@ -32,6 +32,7 @@
       <div class="meter" title="Niveau du micro : reste dans le vert, évite le rouge"><span id="meterFill"></span><span id="meterPeak"></span></div>
       <span id="meterHint" class="hint"></span>
       <span class="sep"></span>
+      <button id="toSort" class="small" hidden title="Revoir tes prises, choisir lesquelles garder, puis les monter">✂ Passer au montage <b id="takeCount"></b></button>
       <label title="Temps pour prendre ta guitare avant que ça commence">Départ
         <select id="delay"><option value="0">immédiat</option><option value="3">dans 3 s</option><option value="5">dans 5 s</option><option value="10">dans 10 s</option></select></label>
     </div>
@@ -88,22 +89,32 @@
       <p class="hint">L'effet miroir ne concerne que l'aperçu : la vidéo enregistrée est à l'endroit.</p>
     </details>
 
-    <div id="takesBox" hidden>
-      <h2>Prises à monter</h2>
-      <div id="takes"></div>
-    </div>
     <p class="hint">
-      <kbd>R</kbd> lancer / arrêter l'enregistrement · <kbd>Échap</kbd> annuler le départ.
-      Après l'arrêt, tu choisis ce que tu gardes puis tu enregistres sur le PC
+      <kbd>R</kbd> lancer / arrêter l'enregistrement · <kbd>Espace</kbd> <kbd>Espace</kbd> pendant une prise : la recommencer
+      tout de suite (la précédente est gardée) · <kbd>Échap</kbd> annuler le départ.
+      Ensuite, <b>✂ Passer au montage</b> : tu revois tes prises, gardes les bonnes, et les montes avant de les enregistrer sur le PC
       (dans <b id="folderName">ton dossier Vidéos</b>).
     </p>
     <p id="recStatus" class="hint"></p>
   </section>
 
+  <!-- ===================================================== tri des prises -->
+  <section id="sortView" hidden>
+    <div class="ed-head">
+      <button class="small" id="sortBack">← Retour à la caméra</button>
+      <h2>Tes prises</h2>
+    </div>
+    <p class="hint">Regarde tes prises, décoche celles à jeter, puis <b>✂ Monte</b> les bonnes (couper, enlever les blancs, enregistrer sur le PC).</p>
+    <p class="hint" id="sortPending" hidden></p>
+    <p class="hint" id="sortEmpty" hidden>Aucune prise pour l'instant.</p>
+    <div id="sortList"></div>
+    <div class="bar sort-bar"><button class="danger" id="sortDrop" hidden></button></div>
+  </section>
+
   <!-- ===================================================== montage -->
   <section id="editView" hidden>
     <div class="ed-head">
-      <button class="small" id="edBack">← Retour à la caméra</button>
+      <button class="small" id="edBack">← Retour aux prises</button>
       <h2 id="edTitle">Montage</h2>
     </div>
     <video id="take" playsinline></video>

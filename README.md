@@ -142,7 +142,10 @@ Page `enregistrer.html` : se filmer en jouant, puis garder seulement les bons pa
   ou à tempo libre sans morceau. Clics au casque seulement, ou aussi dans la vidéo.
 - **Décompte** d'une ou deux mesures avant que le morceau démarre (même sans le métronome ensuite).
 - Le volume du morceau se règle avec le curseur ou avec la commande du clip, en son original comme sans guitare.
-- **Montage à l'arrêt** :
+- **Prises à la chaîne** : <kbd>Espace</kbd> <kbd>Espace</kbd> pendant une prise la recommence aussitôt
+  (le morceau et son décompte repartent) ; la prise ratée est gardée de côté.
+- **✂ Passer au montage** : toutes les prises en vignettes, à revoir ; on décoche celles à jeter, puis on monte les bonnes.
+- **Montage** de chaque prise :
   - forme d'onde du son, pour repérer où l'on joue ;
   - **blancs du début et de la fin enlevés automatiquement** ;
   - coupes (<kbd>C</kbd>) déplaçables à la souris, parties gardées ou supprimées (<kbd>X</kbd>), annuler (<kbd>Ctrl</kbd>+<kbd>Z</kbd>) ;
