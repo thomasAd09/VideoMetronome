@@ -59,6 +59,8 @@
       <summary>⏱ Métronome</summary>
       <div class="rec-row">
         <label><input id="metroOn" type="checkbox"> Clics du métronome</label>
+        <label id="countInBox" hidden title="Des clics avant que le morceau démarre, même si le métronome est coupé ensuite">Décompte avant le morceau
+          <select id="countIn"><option value="0">aucun</option><option value="1">1 mesure</option><option value="2">2 mesures</option></select></label>
         <span id="metroOpts" hidden>
           <span id="metroFree">
             <label>Tempo <input id="metroBpm" type="number" min="30" max="300" step="1" value="100"> BPM</label>

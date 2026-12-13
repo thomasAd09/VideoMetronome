@@ -140,6 +140,8 @@ Page `enregistrer.html` : se filmer en jouant, puis garder seulement les bons pa
   tu joues à la place du guitariste, et la vidéo contient le morceau sans sa guitare + la tienne.
 - **Métronome au choix** pendant la prise : calé sur le morceau (avec le calage fait dans la page Morceaux),
   ou à tempo libre sans morceau. Clics au casque seulement, ou aussi dans la vidéo.
+- **Décompte** d'une ou deux mesures avant que le morceau démarre (même sans le métronome ensuite).
+- Le volume du morceau se règle avec le curseur ou avec la commande du clip, en son original comme sans guitare.
 - **Montage à l'arrêt** :
   - forme d'onde du son, pour repérer où l'on joue ;
   - **blancs du début et de la fin enlevés automatiquement** ;

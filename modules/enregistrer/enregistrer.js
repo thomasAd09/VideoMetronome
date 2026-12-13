@@ -11,7 +11,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const KEY = "rec-settings";
 const cfg = { cam: "", mic: "", quality: "720", mirror: true, delay: "3", gain: 1, song: "", songStart: 0,
               songVol: 0.8, songInRec: true, songShow: true, songMode: "noguitar",
-              metro: false, metroVol: 0.6, metroInRec: false, metroBpm: 100, metroMeter: 4, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
+              metro: false, metroVol: 0.6, metroInRec: false, metroBpm: 100, metroMeter: 4, countIn: 1, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
 const saveCfg = () => localStorage.setItem(KEY, JSON.stringify(cfg));
 
 // =========================================================== caméra & micro
@@ -32,6 +32,8 @@ function ensureCtx() {
 }
 // Son du morceau : celui de la vidéo, ou les pistes séparées par l'IA sans la guitare.
 // Les deux passent par « mix », puis vers le casque (hear) et vers la vidéo enregistrée (rec).
+// Le volume est celui des éléments (le navigateur l'applique avant Web Audio) : le curseur « Volume »
+// et la commande de volume du clip règlent donc la même chose, pistes sans guitare comprises.
 function ensureSongNodes() {
   if (songNodes || !ctx) return;
   const src = ctx.createMediaElementSource(songV);       // une seule fois par élément
@@ -45,17 +47,22 @@ function ensureSongNodes() {
 }
 function applySongVol() {
   const st = stemsOn();
-  if (!songNodes) {
-    songV.volume = st ? 0 : cfg.songVol;
-    for (const a of Object.values(stemAud)) a.volume = cfg.songVol;
-    return;
-  }
-  songV.volume = 1;
-  songNodes.vid.gain.value = st ? 0 : 1;
-  songNodes.hear.gain.value = cfg.songVol;
-  songNodes.rec.gain.value = cfg.songInRec ? cfg.songVol : 0;
+  songV.volume = cfg.songVol;
+  for (const a of Object.values(stemAud)) { a.volume = cfg.songVol; a.muted = songV.muted; }
+  if (songNodes) {
+    songNodes.vid.gain.value = st ? 0 : 1;
+    songNodes.hear.gain.value = 1;
+    songNodes.rec.gain.value = cfg.songInRec ? 1 : 0;
+  } else if (st) songV.volume = 0;                      // secours : pas de Web Audio
   if (!st) pauseStems();
 }
+// la commande de volume du clip (incrustation) agit comme le curseur « Volume »
+songV.addEventListener("volumechange", () => {
+  if (!songNodes) return;
+  cfg.songVol = songV.volume; $("songVol").value = cfg.songVol;
+  for (const a of Object.values(stemAud)) { a.volume = songV.volume; a.muted = songV.muted; }
+  saveCfg();
+});
 
 // ---------------------------------------------- pistes sans guitare (module Pistes)
 let stemAud = {};                                       // piste -> <audio>
@@ -63,7 +70,7 @@ const hasNoGuitar = s => !!s?.stems?.includes("guitar") && s.stems.length > 1;
 function stemsOn() { return cfg.songMode === "noguitar" && Object.keys(stemAud).length > 0; }
 function connectStem(a) {
   if (!songNodes || a._src) return;
-  a._src = ctx.createMediaElementSource(a); a._src.connect(songNodes.mix); a.volume = 1;
+  a._src = ctx.createMediaElementSource(a); a._src.connect(songNodes.mix);
 }
 function buildStems(s) {
   for (const a of Object.values(stemAud)) { a.pause(); a._src?.disconnect(); a.removeAttribute("src"); a.load(); }
@@ -74,6 +81,7 @@ function buildStems(s) {
     a.preload = "auto";
     a.src = `/stems/${encodeURIComponent(s.id)}/${p}.m4a`;
     a.onerror = () => recStatus("Impossible de lire les pistes séparées : le module « Pistes séparées par IA » est-il activé ?", "err");
+    a.volume = cfg.songVol; a.muted = songV.muted;
     stemAud[p] = a; connectStem(a);
   }
 }
@@ -182,6 +190,7 @@ function selectSong(resetStart = true) {
   if (resetStart) cfg.songStart = 0;
   $("songStart").value = cfg.songStart;
   if (s) {
+    ensureCtx(); ensureSongNodes();                     // tout le son du morceau passe par Web Audio
     if (!songV.src.endsWith(s.file)) songV.src = "/" + s.file;
     songV.addEventListener("loadedmetadata", () => { songV.currentTime = cfg.songStart; }, { once: true });
   } else { songV.pause(); songV.removeAttribute("src"); songV.load(); }
@@ -192,7 +201,7 @@ function selectSong(resetStart = true) {
 $("songSel").onchange = e => { cfg.song = e.target.value; selectSong(); e.target.blur(); };
 $("songStart").onchange = e => { cfg.songStart = Math.max(0, +e.target.value || 0); songV.currentTime = cfg.songStart; saveCfg(); };
 $("songHere").onclick = () => { cfg.songStart = Math.round(songV.currentTime * 10) / 10; $("songStart").value = cfg.songStart; songV.pause(); saveCfg(); };
-$("songVol").oninput = e => { cfg.songVol = +e.target.value; applySongVol(); saveCfg(); };
+$("songVol").oninput = e => { cfg.songVol = +e.target.value; songV.muted = false; applySongVol(); saveCfg(); };
 $("songMode").onchange = e => { cfg.songMode = e.target.value; applySongVol(); syncStems(!songV.paused); saveCfg(); e.target.blur(); };
 $("songInRec").onchange = e => { cfg.songInRec = e.target.checked; applySongVol(); saveCfg(); };
 $("songShow").onchange = e => { cfg.songShow = e.target.checked; $("songPip").hidden = !curSong() || !cfg.songShow; saveCfg(); };
@@ -200,7 +209,7 @@ $("songShow").onchange = e => { cfg.songShow = e.target.checked; $("songPip").hi
 // =========================================================== métronome (au choix)
 // Avec un morceau : calé sur sa grille, avec le calage fait dans la page Morceaux (même navigateur).
 // Sans morceau : tempo libre, le 1er temps tombe au début de l'enregistrement.
-let metroNodes = null, mSched = new Set(), mLast = 0, freeT0 = null;
+let songTimer = null, metroNodes = null, mSched = new Set(), mLast = 0, freeT0 = null;
 const mPending = new Set();
 function songGrid(s) {
   return { bpm: s.bpm, offset: s.offset || 0, meter: 4, accent: 0,
@@ -240,6 +249,7 @@ function metroTick() {
   ensureMetroNodes();
   const s = curSong();
   if (s) {
+    if (songTimer) return;                               // décompte en cours : ses clics sont déjà prévus
     const t = songV.currentTime;
     if (t < mLast - 0.05 || t > mLast + 1) mReset();     // saut dans le morceau
     mLast = t;
@@ -263,15 +273,35 @@ function metroTick() {
   if (mSched.size > 64) { const m = Math.max(...mSched); mSched = new Set([...mSched].filter(i => i > m - 8)); }
 }
 setInterval(metroTick, 25);
-songV.addEventListener("pause", mReset);
+songV.addEventListener("pause", () => { if (!songTimer) mReset(); });   // pas pendant le décompte
+// Décompte : le morceau démarre après N mesures de clics, qui prolongent sa grille vers l'arrière
+// (le morceau repart donc pile sur un temps, avec l'accent au bon endroit).
+function startSongWithCountIn(s) {
+  songV.pause(); songV.currentTime = cfg.songStart;
+  const g = songGrid(s), per = 60 / g.bpm, off = g.offset / 1000, n = cfg.countIn * g.meter;
+  if (!n || !ctx) { songV.play().catch(() => {}); return; }
+  ensureMetroNodes();
+  const i0 = Math.ceil((cfg.songStart - off) / per - 1e-6);      // 1er temps du morceau joué
+  const firstBt = off + (i0 - n) * per;                           // 1er clic du décompte (temps du morceau)
+  const T0 = ctx.currentTime + 0.1, wait = cfg.songStart - firstBt; // le morceau part à T0 + wait
+  for (let i = i0 - n; i < i0; i++)
+    mClick(T0 + (off + i * per - firstBt), ((i - g.accent) % g.meter + g.meter) % g.meter === 0);
+  recStatus(`Décompte : ${cfg.countIn} mesure${cfg.countIn > 1 ? "s" : ""}…`);
+  songTimer = setTimeout(() => { songTimer = null; recStatus(""); songV.play().catch(() => {}); },
+                         (T0 + wait - ctx.currentTime) * 1000);
+}
+function cancelSongStart() { clearTimeout(songTimer); songTimer = null; }
+
 function metroUI() {
   const s = curSong();
-  $("metroOpts").hidden = !cfg.metro;
-  $("metroFree").hidden = !!s;
+  $("metroOpts").hidden = !(cfg.metro || (s && cfg.countIn > 0));
+  $("metroFree").hidden = !!s || !cfg.metro;
+  $("countInBox").hidden = !s;
   if (s) { const g = songGrid(s); $("metroSong").textContent = `calé sur le morceau : ${Math.round(g.bpm * 100) / 100} BPM, ${g.meter} temps (réglages de la page Morceaux)`; }
   else $("metroSong").textContent = "";
 }
 $("metroOn").onchange = e => { cfg.metro = e.target.checked; mReset(); metroUI(); saveCfg(); };
+$("countIn").onchange = e => { cfg.countIn = +e.target.value; metroUI(); saveCfg(); e.target.blur(); };
 $("metroVol").oninput = e => { cfg.metroVol = +e.target.value; applyMetroVol(); saveCfg(); };
 $("metroInRec").onchange = e => { cfg.metroInRec = e.target.checked; applyMetroVol(); saveCfg(); };
 $("metroBpm").onchange = e => { cfg.metroBpm = Math.min(300, Math.max(30, +e.target.value || 100)); e.target.value = cfg.metroBpm; mReset(); saveCfg(); };
@@ -331,18 +361,18 @@ function beginRec() {
   mReset(); freeT0 = ctx.currentTime + 0.05;
   const s = curSong();
   songMeta = s ? { id: s.id, title: s.title + (stemsOn() ? " (sans guitare)" : ""), start: cfg.songStart } : null;
-  if (s) { songV.controls = false; songV.currentTime = cfg.songStart; songV.play().catch(() => {}); }
   $("recBadge").hidden = false;
   $("recBtn").textContent = "⏹ Arrêter"; $("recBtn").classList.add("on");
   for (const id of ["camSel", "micSel", "quality", "songSel"]) $(id).disabled = true;
   recStatus("");
+  if (s) { songV.controls = false; startSongWithCountIn(s); }
 }
 setInterval(() => { if (rec) $("recTime").textContent = fmt((performance.now() - recT0) / 1000); }, 250);
 function stopRec() {
   const r = rec; rec = null;
   recStatus("Finalisation de la prise…");
   r.stop();
-  mReset(); freeT0 = null;
+  mReset(); freeT0 = null; cancelSongStart();
   songV.pause(); songV.controls = true;
   $("recBadge").hidden = true; $("recTime").textContent = "0:00";
   $("recBtn").textContent = "⏺ Enregistrer"; $("recBtn").classList.remove("on");
@@ -624,7 +654,7 @@ document.addEventListener("pointerdown", () => { if (ctx?.state === "suspended")
 $("mirror").checked = cfg.mirror; cam.classList.toggle("mirror", cfg.mirror);
 $("quality").value = cfg.quality; $("delay").value = cfg.delay; $("micGain").value = cfg.gain;
 $("metroOn").checked = cfg.metro; $("metroVol").value = cfg.metroVol; $("metroInRec").checked = cfg.metroInRec;
-$("metroBpm").value = cfg.metroBpm; $("metroMeter").value = cfg.metroMeter; metroUI();
+$("countIn").value = cfg.countIn; $("metroBpm").value = cfg.metroBpm; $("metroMeter").value = cfg.metroMeter; metroUI();
 $("songMode").value = cfg.songMode; $("songVol").value = cfg.songVol; $("songInRec").checked = cfg.songInRec; $("songShow").checked = cfg.songShow;
 fetch("/api/recordings").then(r => r.json()).then(d => { $("folderName").textContent = d.folder; }).catch(() => {});
 loadSongs(); loadTakes();
