@@ -1,13 +1,26 @@
-"""Prises filmées à la webcam : réception, aperçu, montage (coupes) et export en MP4.
+"""Module « Me filmer » : partie serveur. Prises filmées à la webcam : réception, aperçu,
+montage (coupes) et export en MP4.
+
+  GET    /api/takes           prises en attente de montage
+  POST   /api/takes           envoi d'une prise (corps = la vidéo, en-tête X-Take-Meta)
+  GET    /api/takes/<id>      une prise (durée, niveau sonore)
+  POST   /api/takes/<id>/export   {segments: [[a, b]…], mode: "separate"|"joined", name, delete} -> tâche
+  DELETE /api/takes/<id>      efface une prise brute
+  GET    /api/recordings      dossier des vidéos ; POST /api/recordings/open l'ouvre
+  GET    /prises/<id>.webm    une prise brute
 
 Les prises brutes arrivent de la page enregistrer.html et attendent dans prises/
 (<id>.webm + <id>.json) jusqu'à ce qu'on les monte et les enregistre ; les vidéos finales
 vont dans le dossier Vidéos de Windows (Vidéos\\Guitare), ou enregistrements/ à défaut.
 """
 import array, datetime, glob, json, math, os, re, subprocess, threading, time, uuid
+from urllib.parse import unquote
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-TAKES_DIR = os.path.join(HERE, "prises")
+import ajouter, taches
+
+# les données restent à la racine du projet : mettre à jour ou retirer le module ne les efface pas
+ROOT = os.path.dirname(os.path.abspath(ajouter.__file__))
+TAKES_DIR = os.path.join(ROOT, "prises")
 PEAKS_PER_S = 20
 _lock = threading.Lock()
 
@@ -21,10 +34,10 @@ def out_dir():
     env = os.environ.get("VM_RECORDINGS")
     if env:
         return env
-    m = re.match(r"^(/mnt/[a-z]/Users/[^/]+)/", HERE + "/")
+    m = re.match(r"^(/mnt/[a-z]/Users/[^/]+)/", ROOT + "/")
     if m and os.path.isdir(os.path.join(m.group(1), "Videos")):
         return os.path.join(m.group(1), "Videos", "Guitare")
-    return os.path.join(HERE, "enregistrements")
+    return os.path.join(ROOT, "enregistrements")
 
 
 def windows_path(p):
@@ -243,6 +256,13 @@ def export(tid, segments, mode, name, delete_after, log):
     return {"files": files, "folder": windows_path(d)}
 
 
+def on_start():
+    try:
+        cleanup()
+    except OSError:
+        pass
+
+
 def cleanup(max_age_days=14):
     """Au démarrage : efface les prises déjà enregistrées depuis plus de 14 jours
     et les envois interrompus."""
@@ -251,3 +271,62 @@ def cleanup(max_age_days=14):
     for t in list_takes():
         if t.get("exported") and time.time() - t["created"] > max_age_days * 86400:
             delete_take(t["id"])
+
+
+# --- routes -------------------------------------------------------------------------
+def _export(jid, tid, data):
+    def log(msg, pct):
+        taches.update(jid, message=f"{msg} {pct} %", progress=pct)
+    try:
+        return dict(export(tid, data.get("segments") or [], data.get("mode"), data.get("name"),
+                           bool(data.get("delete")), log), progress=100)
+    except (ValueError, TypeError, IndexError):
+        raise TakeError("Montage invalide")
+
+
+def handle(h, method, path):
+    if method == "GET":
+        if path == "/api/takes":
+            h.send_json(list_takes()); return True
+        if path == "/api/recordings":
+            h.send_json({"folder": windows_path(out_dir())}); return True
+        m = re.match(r"^/api/takes/([a-f0-9]{12})$", path)
+        if m:
+            t = get_take(m.group(1))
+            if t:
+                t["default_name"] = default_name(t)
+            h.send_json(t or {"error": "Prise introuvable"}, 200 if t else 404); return True
+        m = re.match(r"^/prises/([a-f0-9]{12})\.(webm|mp4)$", path)
+        if m:
+            f = os.path.join(TAKES_DIR, f"{m.group(1)}.{m.group(2)}")
+            h.send_file(f) if os.path.isfile(f) else h.send_json({"error": "introuvable"}, 404)
+            return True
+    elif method == "POST":
+        if path == "/api/takes":
+            try:
+                meta = json.loads(unquote(h.headers.get("X-Take-Meta") or "{}"))
+                n = int(h.headers.get("Content-Length") or 0)
+                if not 0 < n <= 8 << 30:
+                    raise TakeError("Vidéo vide ou trop grosse")
+                t = save_upload(h.rfile, n, h.headers.get("Content-Type"), meta if isinstance(meta, dict) else {})
+            except TakeError as e:
+                h.send_json({"error": str(e)}, 400); return True
+            except ValueError:
+                h.send_json({"error": "Informations de la prise invalides"}, 400); return True
+            t["default_name"] = default_name(t)
+            h.send_json(t); return True
+        m = re.match(r"^/api/takes/([a-f0-9]{12})/export$", path)
+        if m:
+            if not get_take(m.group(1)):
+                h.send_json({"error": "Prise introuvable"}, 404); return True
+            jid = taches.run(_export, m.group(1), h.read_json(), done="Vidéo enregistrée !",
+                             errors=(TakeError,), message="Préparation…", progress=0)
+            h.send_json({"job": jid}); return True
+        if path == "/api/recordings/open":
+            h.send_json({"ok": open_folder()}); return True
+    elif method == "DELETE":
+        m = re.match(r"^/api/takes/([a-f0-9]{12})$", path)
+        if m:
+            ok = delete_take(m.group(1))
+            h.send_json({"ok": ok}, 200 if ok else 404); return True
+    return False

@@ -194,7 +194,7 @@ async function analyse(force = false) {
   analysing = s.id;
   el("kpKey").textContent = "Analyse de la tonalité…";
   try {
-    const det = await detectKey(s.file, msg => { if (song === s) el("kpKey").textContent = msg; });
+    const det = await detectKey("/" + s.file, msg => { if (song === s) el("kpKey").textContent = msg; });
     const { chroma, ...detected } = det;
     const key = { root: det.root, mode: det.mode, manual: false, detected };
     await saveKey(s, key);

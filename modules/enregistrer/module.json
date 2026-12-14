@@ -1,0 +1,21 @@
+{
+ "id": "enregistrer",
+ "name": "Me filmer",
+ "icon": "🎥",
+ "version": "1.4.1",
+ "order": 60,
+ "description": "Se filmer à la webcam en jouant (seul ou sur un morceau), puis garder les bons passages : blancs enlevés automatiquement, coupes, export MP4 dans Vidéos\\Guitare.",
+ "files": [
+  "enregistrer.html",
+  "enregistrer.js",
+  "enregistrer.css",
+  "montage.js",
+  "server.py"
+ ],
+ "page": {
+  "file": "enregistrer.html",
+  "label": "Me filmer"
+ },
+ "server": "server.py",
+ "requires": []
+}

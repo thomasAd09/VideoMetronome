@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>Métronome & accordeur</title>
-<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="/base.css">
+<script src="/vm.js"></script>
 <style>
   .card { margin-top: 14px; padding: 16px 18px; background: #1e2026; border-radius: 8px; }
   .card h2 { font-size: 16px; margin: 0 0 12px; }
@@ -54,7 +55,7 @@
 <main>
   <div class="top">
     <h1>Métronome & accordeur</h1>
-    <nav class="nav"><a href="/">🎬 Morceaux</a><a href="jam.html">🎸 Backing track</a><a class="cur" href="outils.html">⏱ Métronome & accordeur</a><a href="enregistrer.html">🎥 Me filmer</a></nav>
+    <nav class="nav" id="nav"></nav>
   </div>
 
   <section class="card" id="metroCard">

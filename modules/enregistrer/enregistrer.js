@@ -10,7 +10,8 @@ const fmt = (t, dec = false) => {
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const KEY = "rec-settings";
 const cfg = { cam: "", mic: "", quality: "720", mirror: true, delay: "3", gain: 1, song: "", songStart: 0,
-              songVol: 0.8, songInRec: true, songShow: true, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
+              songVol: 0.8, songInRec: true, songShow: true, songMode: "noguitar",
+              metro: false, metroVol: 0.6, metroInRec: false, metroBpm: 100, metroMeter: 4, countIn: 1, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
 const saveCfg = () => localStorage.setItem(KEY, JSON.stringify(cfg));
 
 // =========================================================== caméra & micro
@@ -29,21 +30,77 @@ function ensureCtx() {
   }
   if (ctx.state === "suspended") ctx.resume();
 }
+// Son du morceau : celui de la vidéo, ou les pistes séparées par l'IA sans la guitare.
+// Les deux passent par « mix », puis vers le casque (hear) et vers la vidéo enregistrée (rec).
+// Le volume est celui des éléments (le navigateur l'applique avant Web Audio) : le curseur « Volume »
+// et la commande de volume du clip règlent donc la même chose, pistes sans guitare comprises.
 function ensureSongNodes() {
   if (songNodes || !ctx) return;
   const src = ctx.createMediaElementSource(songV);       // une seule fois par élément
-  const hear = ctx.createGain(), rec = ctx.createGain();
-  src.connect(hear).connect(ctx.destination);
-  src.connect(rec).connect(dest);
-  songNodes = { hear, rec };
+  const vid = ctx.createGain(), mix = ctx.createGain(), hear = ctx.createGain(), rec = ctx.createGain();
+  src.connect(vid).connect(mix);
+  mix.connect(hear).connect(ctx.destination);
+  mix.connect(rec).connect(dest);
+  songNodes = { vid, mix, hear, rec };
+  for (const a of Object.values(stemAud)) connectStem(a);
   applySongVol();
 }
 function applySongVol() {
-  if (!songNodes) { songV.volume = cfg.songVol; return; }
-  songV.volume = 1;
-  songNodes.hear.gain.value = cfg.songVol;
-  songNodes.rec.gain.value = cfg.songInRec ? cfg.songVol : 0;
+  const st = stemsOn();
+  songV.volume = cfg.songVol;
+  for (const a of Object.values(stemAud)) { a.volume = cfg.songVol; a.muted = songV.muted; }
+  if (songNodes) {
+    songNodes.vid.gain.value = st ? 0 : 1;
+    songNodes.hear.gain.value = 1;
+    songNodes.rec.gain.value = cfg.songInRec ? 1 : 0;
+  } else if (st) songV.volume = 0;                      // secours : pas de Web Audio
+  if (!st) pauseStems();
 }
+// la commande de volume du clip (incrustation) agit comme le curseur « Volume »
+songV.addEventListener("volumechange", () => {
+  if (!songNodes) return;
+  cfg.songVol = songV.volume; $("songVol").value = cfg.songVol;
+  for (const a of Object.values(stemAud)) { a.volume = songV.volume; a.muted = songV.muted; }
+  saveCfg();
+});
+
+// ---------------------------------------------- pistes sans guitare (module Pistes)
+let stemAud = {};                                       // piste -> <audio>
+const hasNoGuitar = s => !!s?.stems?.includes("guitar") && s.stems.length > 1;
+function stemsOn() { return cfg.songMode === "noguitar" && Object.keys(stemAud).length > 0; }
+function connectStem(a) {
+  if (!songNodes || a._src) return;
+  a._src = ctx.createMediaElementSource(a); a._src.connect(songNodes.mix);
+}
+function buildStems(s) {
+  for (const a of Object.values(stemAud)) { a.pause(); a._src?.disconnect(); a.removeAttribute("src"); a.load(); }
+  stemAud = {};
+  if (!hasNoGuitar(s)) return;
+  for (const p of s.stems.filter(p => p !== "guitar")) {
+    const a = new Audio();
+    a.preload = "auto";
+    a.src = `/stems/${encodeURIComponent(s.id)}/${p}.m4a`;
+    a.onerror = () => recStatus("Impossible de lire les pistes séparées : le module « Pistes séparées par IA » est-il activé ?", "err");
+    a.volume = cfg.songVol; a.muted = songV.muted;
+    stemAud[p] = a; connectStem(a);
+  }
+}
+function pauseStems() { for (const a of Object.values(stemAud)) a.pause(); }
+function syncStems(play) {
+  if (!stemsOn()) return;
+  for (const a of Object.values(stemAud)) {
+    a.currentTime = songV.currentTime;
+    if (play) a.play().catch(() => {});
+  }
+}
+songV.addEventListener("playing", () => syncStems(true));
+songV.addEventListener("seeking", () => syncStems(false));
+for (const ev of ["pause", "waiting", "ended"]) songV.addEventListener(ev, pauseStems);
+setInterval(() => {                                     // rattrape une éventuelle dérive
+  if (!stemsOn() || songV.paused) return;
+  for (const a of Object.values(stemAud))
+    if (!a.paused && Math.abs(a.currentTime - songV.currentTime) > 0.06) a.currentTime = songV.currentTime;
+}, 1000);
 
 function stopCam() {
   stream?.getTracks().forEach(t => t.stop());
@@ -126,10 +183,15 @@ function curSong() { return SONGS.find(s => s.id === cfg.song) || null; }
 function selectSong(resetStart = true) {
   const s = curSong();
   $("songOpts").hidden = $("songHint").hidden = !s;
+  $("songModeBox").hidden = !hasNoGuitar(s);
+  $("songNoStems").hidden = !s || hasNoGuitar(s);
+  buildStems(s);
+  mReset(); if (typeof metroUI === "function") metroUI();
   if (resetStart) cfg.songStart = 0;
   $("songStart").value = cfg.songStart;
   if (s) {
-    if (!songV.src.endsWith(s.file)) songV.src = s.file;
+    ensureCtx(); ensureSongNodes();                     // tout le son du morceau passe par Web Audio
+    if (!songV.src.endsWith(s.file)) songV.src = "/" + s.file;
     songV.addEventListener("loadedmetadata", () => { songV.currentTime = cfg.songStart; }, { once: true });
   } else { songV.pause(); songV.removeAttribute("src"); songV.load(); }
   songV.controls = true;
@@ -139,12 +201,117 @@ function selectSong(resetStart = true) {
 $("songSel").onchange = e => { cfg.song = e.target.value; selectSong(); e.target.blur(); };
 $("songStart").onchange = e => { cfg.songStart = Math.max(0, +e.target.value || 0); songV.currentTime = cfg.songStart; saveCfg(); };
 $("songHere").onclick = () => { cfg.songStart = Math.round(songV.currentTime * 10) / 10; $("songStart").value = cfg.songStart; songV.pause(); saveCfg(); };
-$("songVol").oninput = e => { cfg.songVol = +e.target.value; applySongVol(); saveCfg(); };
+$("songVol").oninput = e => { cfg.songVol = +e.target.value; songV.muted = false; applySongVol(); saveCfg(); };
+$("songMode").onchange = e => { cfg.songMode = e.target.value; applySongVol(); syncStems(!songV.paused); saveCfg(); e.target.blur(); };
 $("songInRec").onchange = e => { cfg.songInRec = e.target.checked; applySongVol(); saveCfg(); };
 $("songShow").onchange = e => { cfg.songShow = e.target.checked; $("songPip").hidden = !curSong() || !cfg.songShow; saveCfg(); };
 
+// =========================================================== métronome (au choix)
+// Avec un morceau : calé sur sa grille, avec le calage fait dans la page Morceaux (même navigateur).
+// Sans morceau : tempo libre, le 1er temps tombe au début de l'enregistrement.
+let songTimer = null, metroNodes = null, mSched = new Set(), mLast = 0, freeT0 = null;
+const mPending = new Set();
+function songGrid(s) {
+  return { bpm: s.bpm, offset: s.offset || 0, meter: 4, accent: 0,
+           ...JSON.parse(localStorage.getItem("metronome-video-song-" + s.id) || "{}") };
+}
+function ensureMetroNodes() {
+  if (metroNodes || !ctx) return;
+  const bus = ctx.createGain(), rec = ctx.createGain();
+  bus.connect(ctx.destination);                         // dans le casque
+  bus.connect(rec).connect(dest);                       // et, au choix, dans la vidéo
+  metroNodes = { bus, rec };
+  applyMetroVol();
+}
+function applyMetroVol() {
+  if (!metroNodes) return;
+  metroNodes.bus.gain.value = cfg.metroVol;
+  metroNodes.rec.gain.value = cfg.metroInRec ? 1 : 0;
+}
+function mReset() {
+  mSched.clear();
+  for (const o of mPending) { try { o.stop(); } catch {} }
+  mPending.clear();
+}
+function mClick(when, accent) {
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.value = accent ? 1760 : 1100;
+  g.gain.setValueAtTime(0, when);
+  g.gain.linearRampToValueAtTime(accent ? 1 : 0.7, when + 0.002);
+  g.gain.exponentialRampToValueAtTime(0.0001, when + 0.05);
+  o.connect(g).connect(metroNodes.bus);
+  o.start(when); o.stop(when + 0.06);
+  mPending.add(o); o.onended = () => mPending.delete(o);
+}
+const M_AHEAD = 0.12;
+function metroTick() {
+  if (!cfg.metro || !ctx) return;
+  ensureMetroNodes();
+  const s = curSong();
+  if (s) {
+    if (songTimer) return;                               // décompte en cours : ses clics sont déjà prévus
+    const t = songV.currentTime;
+    if (t < mLast - 0.05 || t > mLast + 1) mReset();     // saut dans le morceau
+    mLast = t;
+    if (songV.paused || songV.seeking) return;
+    const g = songGrid(s), per = 60 / g.bpm, off = g.offset / 1000, rate = songV.playbackRate || 1;
+    const last = Math.floor((t + M_AHEAD * rate - off) / per);
+    for (let i = Math.ceil((t - off) / per); i <= last; i++) {
+      const bt = off + i * per;
+      if (bt < 0 || mSched.has(i)) continue;
+      mSched.add(i);
+      mClick(ctx.currentTime + (bt - t) / rate, ((i - g.accent) % g.meter + g.meter) % g.meter === 0);
+    }
+  } else if (rec && freeT0 != null) {
+    const per = 60 / cfg.metroBpm, now = ctx.currentTime, last = Math.floor((now + M_AHEAD - freeT0) / per);
+    for (let i = Math.max(0, Math.ceil((now - freeT0) / per)); i <= last; i++) {
+      if (mSched.has(i)) continue;
+      mSched.add(i);
+      mClick(freeT0 + i * per, i % cfg.metroMeter === 0);
+    }
+  }
+  if (mSched.size > 64) { const m = Math.max(...mSched); mSched = new Set([...mSched].filter(i => i > m - 8)); }
+}
+setInterval(metroTick, 25);
+songV.addEventListener("pause", () => { if (!songTimer) mReset(); });   // pas pendant le décompte
+// Décompte : le morceau démarre après N mesures de clics, qui prolongent sa grille vers l'arrière
+// (le morceau repart donc pile sur un temps, avec l'accent au bon endroit).
+function startSongWithCountIn(s) {
+  songV.pause(); songV.currentTime = cfg.songStart;
+  const g = songGrid(s), per = 60 / g.bpm, off = g.offset / 1000, n = cfg.countIn * g.meter;
+  if (!n || !ctx) { songV.play().catch(() => {}); return; }
+  ensureMetroNodes();
+  const i0 = Math.ceil((cfg.songStart - off) / per - 1e-6);      // 1er temps du morceau joué
+  const firstBt = off + (i0 - n) * per;                           // 1er clic du décompte (temps du morceau)
+  const T0 = ctx.currentTime + 0.1, wait = cfg.songStart - firstBt; // le morceau part à T0 + wait
+  for (let i = i0 - n; i < i0; i++)
+    mClick(T0 + (off + i * per - firstBt), ((i - g.accent) % g.meter + g.meter) % g.meter === 0);
+  recStatus(`Décompte : ${cfg.countIn} mesure${cfg.countIn > 1 ? "s" : ""}…`);
+  songTimer = setTimeout(() => { songTimer = null; recStatus(""); songV.play().catch(() => {}); },
+                         (T0 + wait - ctx.currentTime) * 1000);
+}
+function cancelSongStart() { clearTimeout(songTimer); songTimer = null; }
+
+function metroUI() {
+  const s = curSong();
+  $("metroOpts").hidden = !(cfg.metro || (s && cfg.countIn > 0));
+  $("metroFree").hidden = !!s || !cfg.metro;
+  $("countInBox").hidden = !s;
+  if (s) { const g = songGrid(s); $("metroSong").textContent = `calé sur le morceau : ${Math.round(g.bpm * 100) / 100} BPM, ${g.meter} temps (réglages de la page Morceaux)`; }
+  else $("metroSong").textContent = "";
+}
+$("metroOn").onchange = e => { cfg.metro = e.target.checked; mReset(); metroUI(); saveCfg(); };
+$("countIn").onchange = e => { cfg.countIn = +e.target.value; metroUI(); saveCfg(); e.target.blur(); };
+$("metroVol").oninput = e => { cfg.metroVol = +e.target.value; applyMetroVol(); saveCfg(); };
+$("metroInRec").onchange = e => { cfg.metroInRec = e.target.checked; applyMetroVol(); saveCfg(); };
+$("metroBpm").onchange = e => { cfg.metroBpm = Math.min(300, Math.max(30, +e.target.value || 100)); e.target.value = cfg.metroBpm; mReset(); saveCfg(); };
+$("metroMeter").onchange = e => { cfg.metroMeter = Math.min(12, Math.max(1, Math.round(+e.target.value) || 4)); e.target.value = cfg.metroMeter; saveCfg(); };
+
 // =========================================================== enregistrement
-let rec = null, chunks = [], recT0 = 0, countdown = null, songMeta = null, uploading = false, lastBlob = null;
+let rec = null, chunks = [], recT0 = 0, countdown = null, uploads = 0, lastSpace = 0;
+let TAKES = [];                                         // prises sur le serveur (plus récente d'abord)
+const sessionTakes = new Set(), kept = new Set();       // prises de cette séance / cochées « Garder » (rien de coché au départ)
+const dropped = () => TAKES.filter(t => !kept.has(t.id)).map(t => t.id);
 function pickMime() {
   return ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"]
     .find(t => window.MediaRecorder?.isTypeSupported(t)) || "";
@@ -154,7 +321,7 @@ function recStatus(html, kind = "") { const el = $("recStatus"); el.innerHTML = 
 function onRecButton() {
   if (rec) return stopRec();
   if (countdown) return cancelCountdown();
-  if (!stream || uploading) return;
+  if (!stream || $("recView").hidden) return;
   ensureCtx();
   let n = +cfg.delay;
   if (!n) return beginRec();
@@ -186,81 +353,150 @@ function beginRec() {
   // « r » et non « rec » : rec est remis à null dès l'arrêt, avant que onstop arrive
   const mine = chunks;
   r.ondataavailable = e => { if (e.data.size) mine.push(e.data); };
+  const s = curSong();
+  const meta = { song: s ? { id: s.id, title: s.title + (stemsOn() ? " (sans guitare)" : ""), start: cfg.songStart } : null };
   r.onstop = () => {
     if (!mine.length) return recStatus("L'enregistrement est vide (aucune image reçue de la caméra).", "err");
-    upload(new Blob(mine, { type: r.mimeType || mime || "video/webm" }));
+    upload(new Blob(mine, { type: r.mimeType || mime || "video/webm" }), meta);
   };
   r.onerror = e => recStatus("Erreur pendant l'enregistrement : " + esc(e.error?.message || "inconnue"), "err");
   rec = r;
   rec.start(1000);
   recT0 = performance.now();
-  const s = curSong();
-  songMeta = s ? { id: s.id, title: s.title, start: cfg.songStart } : null;
-  if (s) { songV.controls = false; songV.currentTime = cfg.songStart; songV.play().catch(() => {}); }
-  $("recBadge").hidden = false;
+  mReset(); freeT0 = ctx.currentTime + 0.05;
+  $("recBadge").hidden = false; $("toSort").disabled = true;
   $("recBtn").textContent = "⏹ Arrêter"; $("recBtn").classList.add("on");
   for (const id of ["camSel", "micSel", "quality", "songSel"]) $(id).disabled = true;
   recStatus("");
+  if (s) { songV.controls = false; startSongWithCountIn(s); }
 }
 setInterval(() => { if (rec) $("recTime").textContent = fmt((performance.now() - recT0) / 1000); }, 250);
-function stopRec() {
+function stopRec(again = false) {
   const r = rec; rec = null;
   recStatus("Finalisation de la prise…");
   r.stop();
-  songV.pause(); songV.controls = true;
+  mReset(); freeT0 = null; cancelSongStart();
+  songV.pause();
+  if (again) return;
+  songV.controls = true; $("toSort").disabled = false;
   $("recBadge").hidden = true; $("recTime").textContent = "0:00";
   $("recBtn").textContent = "⏺ Enregistrer"; $("recBtn").classList.remove("on");
   for (const id of ["camSel", "micSel", "quality", "songSel"]) $(id).disabled = false;
 }
 
-function upload(blob) {
-  lastBlob = blob; uploading = true; $("recBtn").disabled = true;
-  recStatus("Envoi de la prise… 0 %");
+// Espace deux fois pendant une prise : on la range et on en recommence une tout de suite
+// (sans le délai de départ ; le morceau repart, avec son décompte).
+function restartRec() {
+  if (!rec) return;
+  stopRec(true);
+  beginRec();
+  if (!songTimer) recStatus("🔁 Prise recommencée : la précédente est rangée dans les prises.");
+}
+
+// Les prises partent au serveur en arrière-plan : on peut enchaîner sans attendre.
+function upload(blob, meta) {
+  uploads++; sortUI();
+  const quiet = () => rec || countdown;                 // pas de message pendant une prise
+  if (!quiet()) recStatus("Envoi de la prise…");
   const xhr = new XMLHttpRequest();
   xhr.open("POST", "/api/takes");
   xhr.setRequestHeader("Content-Type", blob.type);
-  xhr.setRequestHeader("X-Take-Meta", encodeURIComponent(JSON.stringify({ song: songMeta })));
-  xhr.upload.onprogress = e => { if (e.lengthComputable) recStatus(`Envoi de la prise… ${Math.round(100 * e.loaded / e.total)} %`); };
-  xhr.upload.onload = () => recStatus("Préparation du montage…");
+  xhr.setRequestHeader("X-Take-Meta", encodeURIComponent(JSON.stringify(meta)));
+  xhr.upload.onprogress = e => { if (e.lengthComputable && !quiet()) recStatus(`Envoi de la prise… ${Math.round(100 * e.loaded / e.total)} %`); };
+  xhr.upload.onload = () => { if (!quiet()) recStatus("Préparation de la prise…"); };
   const fail = msg => {
-    uploading = false; $("recBtn").disabled = !stream;
-    recStatus(`${esc(msg)} <button class="small" id="retryUp">Réessayer</button>
+    uploads--; sortUI();
+    recStatus(`Une prise n'a pas pu être rangée : ${esc(msg)} <button class="small" id="retryUp">Réessayer</button>
       <a class="small" id="dlUp" download="prise.${blob.type.includes("mp4") ? "mp4" : "webm"}">Télécharger la prise brute</a>`, "err");
-    $("retryUp").onclick = () => upload(lastBlob);
-    $("dlUp").href = URL.createObjectURL(lastBlob);
+    $("retryUp").onclick = () => upload(blob, meta);
+    $("dlUp").href = URL.createObjectURL(blob);
   };
   xhr.onload = () => {
     let data = {}; try { data = JSON.parse(xhr.responseText); } catch {}
     if (xhr.status !== 200) return fail(data.error || "L'envoi a échoué.");
-    uploading = false; lastBlob = null; recStatus("");
-    openEditor(data);
+    uploads--; sessionTakes.add(data.id);
+    if (!quiet()) recStatus("✅ Prise rangée. <kbd>R</kbd> pour en faire une autre, ou <b>✂ Passer au montage</b> pour trier et monter tes prises.", "ok");
+    loadTakes();
   };
-  xhr.onerror = () => fail("Le serveur ne répond pas.");
+  xhr.onerror = () => fail("le serveur ne répond pas.");
   xhr.send(blob);
 }
 $("recBtn").onclick = e => { onRecButton(); e.currentTarget.blur(); };
-addEventListener("beforeunload", e => { if (rec || uploading) { e.preventDefault(); e.returnValue = ""; } });
+addEventListener("beforeunload", e => { if (rec || uploads) { e.preventDefault(); e.returnValue = ""; } });
 
-// prises en attente
+// =========================================================== tri des prises
 async function loadTakes() {
-  let list = [];
-  try { list = await (await fetch("/api/takes")).json(); } catch {}
-  $("takesBox").hidden = !list.length;
-  $("takes").innerHTML = list.map(t => `<div class="take">
-      <span class="t-info"><b>${new Date(t.created * 1000).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}</b>
-        · ${fmt(t.duration)}${t.song ? " · 🎵 " + esc(t.song.title) : ""}
-        ${t.exported?.length ? "<small>· déjà enregistrée</small>" : ""}</span>
-      <button class="small" data-open="${t.id}">✂ Monter</button>
-      <button class="small danger" data-del="${t.id}">Jeter</button></div>`).join("");
-  $("takes").querySelectorAll("[data-open]").forEach(b => b.onclick = async () =>
-    openEditor(await (await fetch("/api/takes/" + b.dataset.open)).json()));
-  $("takes").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
-    if (!confirm("Jeter cette prise ? Elle sera effacée.")) return;
-    await fetch("/api/takes/" + b.dataset.del, { method: "DELETE" });
-    localStorage.removeItem("prise-" + b.dataset.del);
-    loadTakes();
-  });
+  try { TAKES = await (await fetch("/api/takes")).json(); } catch { TAKES = []; }
+  for (const id of [...kept]) if (!TAKES.some(t => t.id === id)) kept.delete(id);
+  sortUI();
+  if (!$("sortView").hidden) renderSort();
 }
+function sortUI() {
+  const n = TAKES.length;
+  $("toSort").hidden = !n && !uploads;
+  $("takeCount").textContent = n ? `(${n})` : "";
+  $("sortPending").hidden = !uploads;
+  $("sortPending").textContent = uploads > 1 ? `${uploads} prises en cours de rangement…` : "Une prise en cours de rangement…";
+  const nd = dropped().length;
+  $("sortDrop").hidden = $("sortDrop").parentElement.hidden = !nd;
+  $("sortDrop").textContent = `🗑 Supprimer ${nd === TAKES.length ? (nd > 1 ? `les ${nd} prises` : "la prise") + " (aucune cochée)"
+    : nd > 1 ? `les ${nd} prises non cochées` : "la prise non cochée"}`;
+  $("sortEmpty").hidden = n > 0 || uploads > 0;
+}
+const takeDate = t => new Date(t.created * 1000).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+let shownIds = "";
+function renderSort() {
+  const ids = TAKES.map(t => t.id).join();
+  if (ids !== shownIds) {                               // on ne recrée pas les vidéos sans raison
+    shownIds = ids;
+    const n = TAKES.length;
+    $("sortList").innerHTML = TAKES.map((t, i) => `<div class="scard" data-id="${t.id}">
+        <video preload="metadata" controls playsinline src="/${t.file}#t=0.5"></video>
+        <div class="s-info"><b>Prise ${n - i}</b>${sessionTakes.has(t.id) ? ' <span class="s-new">nouvelle</span>' : ""}
+          <br><small>${takeDate(t)} · ${fmt(t.duration)}${t.song ? " · 🎵 " + esc(t.song.title) : ""}
+          ${t.exported?.length ? " · déjà enregistrée sur le PC" : ""}</small></div>
+        <div class="s-act">
+          <label class="s-keep"><input type="checkbox" data-keep="${t.id}"> Garder</label>
+          <button class="small" data-open="${t.id}">✂ Monter</button>
+        </div></div>`).join("");
+    $("sortList").querySelectorAll("[data-open]").forEach(b => b.onclick = async () =>
+      openEditor(await (await fetch("/api/takes/" + b.dataset.open)).json()));
+    $("sortList").querySelectorAll("[data-keep]").forEach(c => c.onchange = () => {
+      c.checked ? kept.add(c.dataset.keep) : kept.delete(c.dataset.keep);
+      c.closest(".scard").classList.toggle("keep", c.checked); sortUI();
+    });
+    // une seule vidéo joue à la fois
+    $("sortList").querySelectorAll("video").forEach(v => v.addEventListener("play", () =>
+      $("sortList").querySelectorAll("video").forEach(o => { if (o !== v) o.pause(); })));
+  }
+  $("sortList").querySelectorAll("[data-keep]").forEach(c => {
+    c.checked = kept.has(c.dataset.keep); c.closest(".scard").classList.toggle("keep", c.checked);
+  });
+  sortUI();
+}
+function stopSortVideos() {
+  $("sortList").querySelectorAll("video").forEach(v => { v.pause(); v.removeAttribute("src"); v.load(); });
+  shownIds = "";
+}
+function openSort() {
+  if (rec || countdown) return;
+  stopCam(); songV.pause();
+  take.pause(); take.removeAttribute("src"); take.load(); T = null;
+  $("recView").hidden = $("editView").hidden = true; $("sortView").hidden = false;
+  scrollTo({ top: 0 });
+  loadTakes().then(renderSort);
+}
+$("toSort").onclick = e => { e.currentTarget.blur(); openSort(); };
+$("sortBack").onclick = () => backToCam();
+$("sortDrop").onclick = async () => {
+  const ids = dropped();
+  if (!ids.length || !confirm(`Supprimer ${ids.length > 1 ? `ces ${ids.length} prises` : "cette prise"} ? ${ids.length > 1 ? "Elles seront effacées" : "Elle sera effacée"}.`)) return;
+  for (const id of ids) {
+    await fetch("/api/takes/" + id, { method: "DELETE" });
+    localStorage.removeItem("prise-" + id);
+  }
+  loadTakes();
+};
 
 // =========================================================== montage
 const take = $("take"), canvas = $("tlCanvas");
@@ -270,15 +506,15 @@ const saveSt = () => T && localStorage.setItem("prise-" + T.id, JSON.stringify(s
 
 function openEditor(t) {
   if (!t || t.error) return recStatus(t?.error || "Prise introuvable", "err");
-  stopCam(); cancelCountdown();
+  stopCam(); cancelCountdown(); stopSortVideos();
   T = t; hist = [];
-  $("recView").hidden = true; $("editView").hidden = false;
+  $("recView").hidden = $("sortView").hidden = true; $("editView").hidden = false;
   $("edTitle").textContent = "Montage — " + new Date(t.created * 1000).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })
     + (t.song ? " · " + t.song.title : "");
   $("edName").value = t.default_name || "Prise";
   $("edProg").hidden = true; edStatus("");
   $("edSave").disabled = false;
-  take.src = t.file;
+  take.src = "/" + t.file;
   const saved = localStorage.getItem("prise-" + t.id);
   st = saved ? JSON.parse(saved) : Montage.fresh();
   if (!saved) {
@@ -294,11 +530,11 @@ function openEditor(t) {
 }
 function backToCam() {
   take.pause(); take.removeAttribute("src"); take.load();
-  T = null;
-  $("editView").hidden = true; $("recView").hidden = false;
-  loadTakes(); startCam();
+  T = null; stopSortVideos();
+  $("editView").hidden = $("sortView").hidden = true; $("recView").hidden = false;
+  recStatus(""); loadTakes(); startCam();
 }
-$("edBack").onclick = backToCam;
+$("edBack").onclick = openSort;
 
 function change(next) {
   if (next === st) return;
@@ -436,8 +672,10 @@ $("edSave").onclick = async () => {
       if (j.state !== "done") { edStatus(j.message); continue; }
       if (del) localStorage.removeItem("prise-" + id);
       edStatus(`✅ Enregistré dans <b>${esc(j.folder)}</b> :<ul class="ed-files">${j.files.map(f => `<li>${esc(f.split("\\").pop())}</li>`).join("")}</ul>
-        <button class="small" id="edOpen">📂 Ouvrir le dossier</button> <button id="edNew">🎥 Nouvelle prise</button>`, "ok");
+        <button class="small" id="edOpen">📂 Ouvrir le dossier</button> <button id="edList">✂ Autres prises</button>
+        <button class="small" id="edNew">🎥 Nouvelle prise</button>`, "ok");
       $("edOpen").onclick = () => fetch("/api/recordings/open", { method: "POST" });
+      $("edList").onclick = openSort;
       $("edNew").onclick = backToCam;
       if (!del) $("edSave").disabled = false;
       break;
@@ -451,7 +689,7 @@ $("edDiscard").onclick = async () => {
   if (!confirm("Jeter cette prise ? Elle sera effacée.")) return;
   await fetch("/api/takes/" + T.id, { method: "DELETE" });
   localStorage.removeItem("prise-" + T.id);
-  backToCam();
+  openSort();
 };
 
 // =========================================================== clavier
@@ -471,10 +709,17 @@ document.addEventListener("keydown", e => {
     else if (k === ".") take.currentTime = Math.min(dur(), take.currentTime + 0.1);
     else return;
     e.preventDefault();
-  } else {
+  } else if (!$("recView").hidden) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "r" || e.key === "R") { e.preventDefault(); onRecButton(); }
     else if (e.key === "Escape" && countdown) cancelCountdown();
+    else if (e.key === " " && rec) {                    // Espace, Espace : recommencer la prise
+      e.preventDefault(); e.target.blur?.();
+      if (e.repeat) return;
+      const now = performance.now();
+      if (now - lastSpace < 600) { lastSpace = 0; restartRec(); }
+      else { lastSpace = now; recStatus("Encore <kbd>Espace</kbd> pour recommencer la prise…"); }
+    }
   }
 });
 
@@ -487,7 +732,9 @@ addEventListener("unhandledrejection", e => showError(e.reason?.message || Strin
 document.addEventListener("pointerdown", () => { if (ctx?.state === "suspended") ctx.resume(); });
 $("mirror").checked = cfg.mirror; cam.classList.toggle("mirror", cfg.mirror);
 $("quality").value = cfg.quality; $("delay").value = cfg.delay; $("micGain").value = cfg.gain;
-$("songVol").value = cfg.songVol; $("songInRec").checked = cfg.songInRec; $("songShow").checked = cfg.songShow;
+$("metroOn").checked = cfg.metro; $("metroVol").value = cfg.metroVol; $("metroInRec").checked = cfg.metroInRec;
+$("countIn").value = cfg.countIn; $("metroBpm").value = cfg.metroBpm; $("metroMeter").value = cfg.metroMeter; metroUI();
+$("songMode").value = cfg.songMode; $("songVol").value = cfg.songVol; $("songInRec").checked = cfg.songInRec; $("songShow").checked = cfg.songShow;
 fetch("/api/recordings").then(r => r.json()).then(d => { $("folderName").textContent = d.folder; }).catch(() => {});
 loadSongs(); loadTakes();
 // si l'autorisation a déjà été donnée, on allume la caméra tout de suite

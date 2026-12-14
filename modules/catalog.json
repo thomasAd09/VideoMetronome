@@ -1,0 +1,77 @@
+[
+ {
+  "id": "pistes",
+  "name": "Pistes séparées par IA",
+  "icon": "🎛",
+  "version": "1.0.0",
+  "order": 10,
+  "description": "Retire la guitare (ou le chant…) du vrai son du morceau : l'IA Demucs découpe batterie, basse, chant, guitare, piano et reste. Mixeur sous la vidéo, préréglages « Sans guitare », « Guitare seule », touche G.",
+  "requires": [],
+  "note": "Demande ensuite d'installer l'IA une fois (~3 Go, carte NVIDIA conseillée).",
+  "page": false,
+  "panel": true,
+  "size": 21507
+ },
+ {
+  "id": "boucle",
+  "name": "Boucle A–B & ralenti",
+  "icon": "🔁",
+  "version": "1.0.0",
+  "order": 20,
+  "description": "Boucle calée sur les mesures, boucles enregistrées par morceau, vitesse de 25 à 150 % sans changer la hauteur, accélération progressive. Touches A, B, L, - et +.",
+  "requires": [],
+  "page": false,
+  "panel": true,
+  "size": 13234
+ },
+ {
+  "id": "tonalite",
+  "name": "Tonalité, gammes & manche",
+  "icon": "🎼",
+  "version": "1.0.0",
+  "order": 30,
+  "description": "Détecte la tonalité du morceau et affiche les gammes sur un manche interactif : 13 gammes, positions, notes ou degrés, accords de la tonalité.",
+  "requires": [],
+  "page": false,
+  "panel": true,
+  "size": 23587
+ },
+ {
+  "id": "jam",
+  "name": "Backing track",
+  "icon": "🎸",
+  "version": "1.0.0",
+  "order": 40,
+  "description": "Un groupe synthétisé (batterie, basse, accords) pour improviser : grilles prêtes ou écrites à la main, 5 styles, table de mixage, accord en cours sur le manche.",
+  "requires": [
+   "tonalite"
+  ],
+  "page": true,
+  "panel": false,
+  "size": 21064
+ },
+ {
+  "id": "outils",
+  "name": "Métronome seul & accordeur",
+  "icon": "⏱",
+  "version": "1.0.0",
+  "order": 50,
+  "description": "Métronome complet (subdivisions, accents par temps, mesures muettes, accélération) et accordeur au micro (8 accordages, La réglable, note de référence).",
+  "requires": [],
+  "page": true,
+  "panel": false,
+  "size": 24954
+ },
+ {
+  "id": "enregistrer",
+  "name": "Me filmer",
+  "icon": "🎥",
+  "version": "1.4.1",
+  "order": 60,
+  "description": "Se filmer à la webcam en jouant (seul ou sur un morceau), puis garder les bons passages : blancs enlevés automatiquement, coupes, export MP4 dans Vidéos\\Guitare.",
+  "requires": [],
+  "page": true,
+  "panel": false,
+  "size": 69469
+ }
+]

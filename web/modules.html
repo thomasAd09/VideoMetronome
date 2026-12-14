@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Modules — Vidéo + métronome</title>
+<link rel="stylesheet" href="/base.css">
+<script src="/vm.js"></script>
+<style>
+  .mods { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; margin-top: 14px; }
+  .mod { background: #1e2026; border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px;
+         border: 1px solid transparent; }
+  .mod.on { border-color: #2e8a52; }
+  .mod.off { opacity: .75; }
+  .mod h2 { font-size: 16px; margin: 0; display: flex; align-items: center; gap: 8px; }
+  .mod h2 .ico { font-size: 22px; }
+  .mod h2 small { margin-left: auto; color: #9a9ca6; font-weight: 400; font-size: 12px; }
+  .mod p { margin: 0; color: #c8c9d0; font-size: 14px; }
+  .mod .note, .mod .req { color: #9a9ca6; font-size: 13px; }
+  .mod .badge { align-self: flex-start; font-size: 12px; padding: 2px 8px; border-radius: 10px; background: #2a2d35; }
+  .mod.on .badge { background: #1d3528; color: #8fe3a5; }
+  .mod .badge.up { background: #3a3220; color: #f0c674; }
+  .mod .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 4px; }
+  .mod .acts .go { background: #2e8a52; }
+  #msg.err { color: #ff8a8a; } #msg.ok { color: #8fe3a5; }
+  .base { margin-top: 0; background: #1e2026; border-radius: 8px; padding: 12px 16px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>🧩 Modules</h1>
+    <nav class="nav" id="nav"></nav>
+  </div>
+  <p class="base">
+    <b>L'application de base</b> contient le lecteur YouTube, le téléchargement des morceaux, la détection du tempo
+    et le métronome calé sur la musique (décompte, calage au tap).
+    Ajoute seulement les modules dont tu as besoin : ils apparaissent ensuite sous la vidéo ou dans le menu.
+  </p>
+  <p class="hint" id="src"></p>
+  <p class="hint" id="msg"></p>
+  <div class="mods" id="mods"></div>
+</main>
+<script src="/modules.js"></script>
+</body>
+</html>

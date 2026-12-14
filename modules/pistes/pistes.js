@@ -20,7 +20,7 @@ const PRESETS = {
   "Tout": { mute: [] },
 };
 
-let song = null, st = null, iaReady = null;
+let song = null, st = null, iaReady = null, installer = "installer-ia.sh";
 let audios = {};                       // piste -> <audio>
 let active = false, muting = false;
 let job = null;                        // {vid, id, message, progress, error}
@@ -40,7 +40,7 @@ function build() {
     const a = new Audio();
     a.preload = "auto";
     a.preservesPitch = true;
-    a.src = `stems/${encodeURIComponent(song.id)}/${s}.m4a`;
+    a.src = `/stems/${encodeURIComponent(song.id)}/${s}.m4a`;
     a.onerror = () => { if (song) setStatus(`Impossible de lire la piste ${NAMES[s][1]}.`, "err"); };
     audios[s] = a;
   }
@@ -147,8 +147,8 @@ function render() {
             <span class="hint sp-inline">${mine.message}</span></div>`;
     } else if (iaReady === false) {
       h += `</div><p class="hint">Pour retirer la guitare (ou le chant…) du vrai son du morceau, installe l'IA une fois :
-            dans un terminal Ubuntu, dans le dossier du projet :
-            <kbd>bash installer-ia.sh</kbd> (~3 Go à télécharger). Relance ensuite l'application.</p>`;
+            dans un terminal Ubuntu : <kbd>sudo apt install python3-venv</kbd> puis
+            <kbd>bash "${installer}"</kbd> (~3 Go à télécharger). Relance ensuite l'application.</p>`;
     } else {
       h += `<button id="spGo"${iaReady ? "" : " disabled"}>Séparer les pistes</button>
             <span class="hint sp-inline">Retire la guitare (ou le chant…) du vrai son du morceau.
@@ -223,7 +223,7 @@ function load(s) {
   render();
 }
 
-fetch("/api/separation").then(r => r.json()).then(d => { iaReady = !!d.available; render(); })
+fetch("/api/separation").then(r => r.json()).then(d => { iaReady = !!d.available; installer = d.installer || installer; render(); })
   .catch(() => { iaReady = false; render(); });
 
 window.stemsPanel = { load };

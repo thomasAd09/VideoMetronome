@@ -3,14 +3,15 @@
 <head>
 <meta charset="utf-8">
 <title>Enregistrer — Vidéo + métronome</title>
-<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="/base.css">
+<script src="/vm.js"></script>
 <link rel="stylesheet" href="enregistrer.css">
 </head>
 <body>
 <main>
   <div class="top">
     <h1>Me filmer</h1>
-    <nav class="nav"><a href="/">🎬 Morceaux</a><a href="jam.html">🎸 Backing track</a><a href="outils.html">⏱ Métronome &amp; accordeur</a><a class="cur" href="enregistrer.html">🎥 Me filmer</a></nav>
+    <nav class="nav" id="nav"></nav>
   </div>
 
   <!-- ===================================================== enregistrement -->
@@ -31,6 +32,7 @@
       <div class="meter" title="Niveau du micro : reste dans le vert, évite le rouge"><span id="meterFill"></span><span id="meterPeak"></span></div>
       <span id="meterHint" class="hint"></span>
       <span class="sep"></span>
+      <button id="toSort" class="small" hidden title="Revoir tes prises, choisir lesquelles garder, puis les monter">✂ Passer au montage <b id="takeCount"></b></button>
       <label title="Temps pour prendre ta guitare avant que ça commence">Départ
         <select id="delay"><option value="0">immédiat</option><option value="3">dans 3 s</option><option value="5">dans 5 s</option><option value="10">dans 10 s</option></select></label>
     </div>
@@ -40,6 +42,9 @@
       <div class="rec-row">
         <select id="songSel"><option value="">— aucun (juste moi) —</option></select>
         <span id="songOpts" hidden>
+          <label id="songModeBox" title="Pistes séparées par l'IA (module Pistes) : tu joues à la place du guitariste">Son
+            <select id="songMode"><option value="noguitar">🎸 sans guitare</option><option value="original">original</option></select></label>
+          <span class="hint" id="songNoStems" title="Ouvre le morceau dans Morceaux et lance la séparation (module Pistes séparées par IA)">sans guitare : sépare d'abord les pistes</span>
           <label title="Le morceau repart d'ici à chaque prise">Départ à <input id="songStart" type="number" min="0" step="0.5" value="0"> s</label>
           <button class="small" id="songHere" title="Prendre la position actuelle du morceau">Position actuelle</button>
           <label>Volume <input id="songVol" type="range" min="0" max="1" step="0.01" value="0.8"></label>
@@ -49,6 +54,24 @@
       </div>
       <p class="hint" id="songHint" hidden>Le morceau démarre en même temps que l'enregistrement. Avec un casque, le micro ne capte que ta guitare
         et la vidéo contient le morceau propre ; avec des enceintes, décoche « Son du morceau dans la vidéo » (le micro l'entend déjà).</p>
+    </details>
+
+    <details class="rec-set" id="metroBox" open>
+      <summary>⏱ Métronome</summary>
+      <div class="rec-row">
+        <label><input id="metroOn" type="checkbox"> Clics du métronome</label>
+        <label id="countInBox" hidden title="Des clics avant que le morceau démarre, même si le métronome est coupé ensuite">Décompte avant le morceau
+          <select id="countIn"><option value="0">aucun</option><option value="1">1 mesure</option><option value="2">2 mesures</option></select></label>
+        <span id="metroOpts" hidden>
+          <span id="metroFree">
+            <label>Tempo <input id="metroBpm" type="number" min="30" max="300" step="1" value="100"> BPM</label>
+            <label>Temps par mesure <input id="metroMeter" type="number" min="1" max="12" value="4"></label>
+          </span>
+          <span class="hint" id="metroSong"></span>
+          <label>Volume <input id="metroVol" type="range" min="0" max="1" step="0.01" value="0.6"></label>
+          <label title="Sinon, tu es seul à les entendre (au casque)"><input id="metroInRec" type="checkbox"> Clics dans la vidéo</label>
+        </span>
+      </div>
     </details>
 
     <details class="rec-set">
@@ -66,22 +89,32 @@
       <p class="hint">L'effet miroir ne concerne que l'aperçu : la vidéo enregistrée est à l'endroit.</p>
     </details>
 
-    <div id="takesBox" hidden>
-      <h2>Prises à monter</h2>
-      <div id="takes"></div>
-    </div>
     <p class="hint">
-      <kbd>R</kbd> lancer / arrêter l'enregistrement · <kbd>Échap</kbd> annuler le départ.
-      Après l'arrêt, tu choisis ce que tu gardes puis tu enregistres sur le PC
+      <kbd>R</kbd> lancer / arrêter l'enregistrement · <kbd>Espace</kbd> <kbd>Espace</kbd> pendant une prise : la recommencer
+      tout de suite (la précédente est gardée) · <kbd>Échap</kbd> annuler le départ.
+      Ensuite, <b>✂ Passer au montage</b> : tu revois tes prises, gardes les bonnes, et les montes avant de les enregistrer sur le PC
       (dans <b id="folderName">ton dossier Vidéos</b>).
     </p>
     <p id="recStatus" class="hint"></p>
   </section>
 
+  <!-- ===================================================== tri des prises -->
+  <section id="sortView" hidden>
+    <div class="ed-head">
+      <button class="small" id="sortBack">← Retour à la caméra</button>
+      <h2>Tes prises</h2>
+    </div>
+    <p class="hint">Regarde tes prises, coche <b>Garder</b> sur les bonnes et supprime les autres d'un coup, puis <b>✂ Monte</b> celles que tu gardes (couper, enlever les blancs, enregistrer sur le PC).</p>
+    <p class="hint" id="sortPending" hidden></p>
+    <p class="hint" id="sortEmpty" hidden>Aucune prise pour l'instant.</p>
+    <div id="sortList"></div>
+    <div class="bar sort-bar"><button class="danger" id="sortDrop" hidden></button></div>
+  </section>
+
   <!-- ===================================================== montage -->
   <section id="editView" hidden>
     <div class="ed-head">
-      <button class="small" id="edBack">← Retour à la caméra</button>
+      <button class="small" id="edBack">← Retour aux prises</button>
       <h2 id="edTitle">Montage</h2>
     </div>
     <video id="take" playsinline></video>
