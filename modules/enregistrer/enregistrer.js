@@ -310,7 +310,8 @@ $("metroMeter").onchange = e => { cfg.metroMeter = Math.min(12, Math.max(1, Math
 // =========================================================== enregistrement
 let rec = null, chunks = [], recT0 = 0, countdown = null, uploads = 0, lastSpace = 0;
 let TAKES = [];                                         // prises sur le serveur (plus récente d'abord)
-const sessionTakes = new Set(), drop = new Set();       // prises de cette séance / décochées dans le tri
+const sessionTakes = new Set(), kept = new Set();       // prises de cette séance / cochées « Garder » (rien de coché au départ)
+const dropped = () => TAKES.filter(t => !kept.has(t.id)).map(t => t.id);
 function pickMime() {
   return ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"]
     .find(t => window.MediaRecorder?.isTypeSupported(t)) || "";
@@ -426,7 +427,7 @@ addEventListener("beforeunload", e => { if (rec || uploads) { e.preventDefault()
 // =========================================================== tri des prises
 async function loadTakes() {
   try { TAKES = await (await fetch("/api/takes")).json(); } catch { TAKES = []; }
-  for (const id of [...drop]) if (!TAKES.some(t => t.id === id)) drop.delete(id);
+  for (const id of [...kept]) if (!TAKES.some(t => t.id === id)) kept.delete(id);
   sortUI();
   if (!$("sortView").hidden) renderSort();
 }
@@ -436,8 +437,10 @@ function sortUI() {
   $("takeCount").textContent = n ? `(${n})` : "";
   $("sortPending").hidden = !uploads;
   $("sortPending").textContent = uploads > 1 ? `${uploads} prises en cours de rangement…` : "Une prise en cours de rangement…";
-  $("sortDrop").hidden = !drop.size;
-  $("sortDrop").textContent = `🗑 Supprimer ${drop.size > 1 ? `les ${drop.size} prises décochées` : "la prise décochée"}`;
+  const nd = dropped().length;
+  $("sortDrop").hidden = $("sortDrop").parentElement.hidden = !nd;
+  $("sortDrop").textContent = `🗑 Supprimer ${nd === TAKES.length ? (nd > 1 ? `les ${nd} prises` : "la prise") + " (aucune cochée)"
+    : nd > 1 ? `les ${nd} prises non cochées` : "la prise non cochée"}`;
   $("sortEmpty").hidden = n > 0 || uploads > 0;
 }
 const takeDate = t => new Date(t.created * 1000).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
@@ -459,15 +462,15 @@ function renderSort() {
     $("sortList").querySelectorAll("[data-open]").forEach(b => b.onclick = async () =>
       openEditor(await (await fetch("/api/takes/" + b.dataset.open)).json()));
     $("sortList").querySelectorAll("[data-keep]").forEach(c => c.onchange = () => {
-      c.checked ? drop.delete(c.dataset.keep) : drop.add(c.dataset.keep);
-      c.closest(".scard").classList.toggle("drop", !c.checked); sortUI();
+      c.checked ? kept.add(c.dataset.keep) : kept.delete(c.dataset.keep);
+      c.closest(".scard").classList.toggle("keep", c.checked); sortUI();
     });
     // une seule vidéo joue à la fois
     $("sortList").querySelectorAll("video").forEach(v => v.addEventListener("play", () =>
       $("sortList").querySelectorAll("video").forEach(o => { if (o !== v) o.pause(); })));
   }
   $("sortList").querySelectorAll("[data-keep]").forEach(c => {
-    c.checked = !drop.has(c.dataset.keep); c.closest(".scard").classList.toggle("drop", !c.checked);
+    c.checked = kept.has(c.dataset.keep); c.closest(".scard").classList.toggle("keep", c.checked);
   });
   sortUI();
 }
@@ -486,11 +489,11 @@ function openSort() {
 $("toSort").onclick = e => { e.currentTarget.blur(); openSort(); };
 $("sortBack").onclick = () => backToCam();
 $("sortDrop").onclick = async () => {
-  const ids = [...drop];
+  const ids = dropped();
   if (!ids.length || !confirm(`Supprimer ${ids.length > 1 ? `ces ${ids.length} prises` : "cette prise"} ? ${ids.length > 1 ? "Elles seront effacées" : "Elle sera effacée"}.`)) return;
   for (const id of ids) {
     await fetch("/api/takes/" + id, { method: "DELETE" });
-    localStorage.removeItem("prise-" + id); drop.delete(id);
+    localStorage.removeItem("prise-" + id);
   }
   loadTakes();
 };

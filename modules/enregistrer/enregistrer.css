@@ -39,7 +39,7 @@
 .scard .s-new { font-size: 11px; background: #2e8a52; padding: 1px 6px; border-radius: 8px; vertical-align: 2px; }
 .scard .s-act { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px 10px; margin-top: auto; }
 .scard .s-keep { font-weight: 600; }
-.scard.drop { opacity: .45; border-color: #b0413e; }
+.scard.keep { border-color: #2e8a52; }
 .sort-bar { margin-top: 12px; }
 #recStatus.ok { color: #8fe3a5; }
 #recStatus.err, #edStatus.err { color: #ff8a8a; }

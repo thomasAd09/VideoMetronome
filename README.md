@@ -144,7 +144,7 @@ Page `enregistrer.html` : se filmer en jouant, puis garder seulement les bons pa
 - Le volume du morceau se règle avec le curseur ou avec la commande du clip, en son original comme sans guitare.
 - **Prises à la chaîne** : <kbd>Espace</kbd> <kbd>Espace</kbd> pendant une prise la recommence aussitôt
   (le morceau et son décompte repartent) ; la prise ratée est gardée de côté.
-- **✂ Passer au montage** : toutes les prises en vignettes, à revoir ; on décoche celles à jeter, puis on monte les bonnes.
+- **✂ Passer au montage** : toutes les prises en vignettes, à revoir ; on coche celles à garder (rien n'est coché au départ), on supprime les autres d'un coup, puis on monte les bonnes.
 - **Montage** de chaque prise :
   - forme d'onde du son, pour repérer où l'on joue ;
   - **blancs du début et de la fin enlevés automatiquement** ;
