@@ -133,17 +133,20 @@ Page `enregistrer.html` : se filmer en jouant, puis garder seulement les bons pa
   pour garder le vrai son de la guitare. Choix de la caméra, du micro et de la qualité (720p / 1080p),
   aperçu en miroir.
 - **Vumètre** du micro, avec alerte si le son sature ou s'il est trop faible, et gain réglable.
-- **Départ différé** (3, 5 ou 10 s) pour avoir le temps de prendre sa guitare ; touche <kbd>R</kbd>.
+- **Décompte en mesures** (aucun, 1 ou 2) avant que ça joue, calé sur le morceau ou sur le tempo du métronome, avec les temps affichés en grand.
 - **Jouer sur un morceau** : il démarre en même temps que l'enregistrement, depuis le moment choisi,
   avec son clip en incrustation. Son du morceau mis directement dans la vidéo (idéal au casque) ou non.
   Avec le module Pistes, le fond peut être la **version sans guitare** (pistes séparées par l'IA) :
   tu joues à la place du guitariste, et la vidéo contient le morceau sans sa guitare + la tienne.
 - **Métronome au choix** pendant la prise : calé sur le morceau (avec le calage fait dans la page Morceaux),
   ou à tempo libre sans morceau. Clics au casque seulement, ou aussi dans la vidéo.
-- **Décompte** d'une ou deux mesures avant que le morceau démarre (même sans le métronome ensuite).
 - Le volume du morceau se règle avec le curseur ou avec la commande du clip, en son original comme sans guitare.
-- **Prises à la chaîne** : <kbd>Espace</kbd> <kbd>Espace</kbd> pendant une prise la recommence aussitôt
-  (le morceau et son décompte repartent) ; la prise ratée est gardée de côté.
+- **Décalage guitare / morceau** compensé : le son met du temps à sortir des enceintes (ou du casque) et à entrer
+  dans le micro, donc ta guitare arrive en retard sur le morceau ajouté au propre. Le bouton **🎯 Mesurer** fait
+  écouter 6 clics au micro et retarde d'autant le morceau et les clics mis dans la vidéo (réglable à la main).
+- **Au clavier** : <kbd>Espace</kbd> lance, met en pause et reprend la prise (la reprise refait le décompte,
+  là où le morceau s'était arrêté) ; <kbd>Espace</kbd> <kbd>Espace</kbd> recommence une prise depuis le début avec
+  le décompte (la précédente est gardée de côté) ; <kbd>R</kbd> lance / finit la prise.
 - **✂ Passer au montage** : toutes les prises en vignettes, à revoir ; on coche celles à garder (rien n'est coché au départ), on supprime les autres d'un coup, puis on monte les bonnes.
 - **Montage** de chaque prise :
   - forme d'onde du son, pour repérer où l'on joue ;

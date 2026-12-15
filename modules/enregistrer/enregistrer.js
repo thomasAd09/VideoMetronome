@@ -9,9 +9,9 @@ const fmt = (t, dec = false) => {
 };
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const KEY = "rec-settings";
-const cfg = { cam: "", mic: "", quality: "720", mirror: true, delay: "3", gain: 1, song: "", songStart: 0,
+const cfg = { cam: "", mic: "", quality: "720", mirror: true, gain: 1, song: "", songStart: 0,
               songVol: 0.8, songInRec: true, songShow: true, songMode: "noguitar",
-              metro: false, metroVol: 0.6, metroInRec: false, metroBpm: 100, metroMeter: 4, countIn: 1, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
+              metro: false, metroVol: 0.6, metroInRec: false, metroBpm: 100, metroMeter: 4, countIn: 1, latency: null, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
 const saveCfg = () => localStorage.setItem(KEY, JSON.stringify(cfg));
 
 // =========================================================== caméra & micro
@@ -40,7 +40,7 @@ function ensureSongNodes() {
   const vid = ctx.createGain(), mix = ctx.createGain(), hear = ctx.createGain(), rec = ctx.createGain();
   src.connect(vid).connect(mix);
   mix.connect(hear).connect(ctx.destination);
-  mix.connect(rec).connect(dest);
+  mix.connect(rec).connect(ensureRecDelay());           // retardé comme ta guitare (voir « décalage »)
   songNodes = { vid, mix, hear, rec };
   for (const a of Object.values(stemAud)) connectStem(a);
   applySongVol();
@@ -102,6 +102,84 @@ setInterval(() => {                                     // rattrape une éventue
     if (!a.paused && Math.abs(a.currentTime - songV.currentTime) > 0.06) a.currentTime = songV.currentTime;
 }, 1000);
 
+// ---------------------------------------------- décalage guitare / son ajouté
+// Tu joues sur ce que tu entends, qui sort du PC avec du retard, et le micro ajoute le sien : ta guitare
+// arrive donc en retard dans l'enregistrement par rapport au morceau (et aux clics) ajoutés au propre.
+// On retarde d'autant ce son ajouté. Le retard se mesure en faisant écouter des clics au micro.
+let recDelay = null;
+function ensureRecDelay() {
+  if (!recDelay) { recDelay = ctx.createDelay(2); recDelay.connect(dest); applyLatency(); }
+  return recDelay;
+}
+function estLatency() {
+  return Math.round(((ctx?.outputLatency || 0) + (ctx?.baseLatency || 0)
+    + (stream?.getAudioTracks()[0]?.getSettings().latency || 0)) * 1000);
+}
+const latencyMs = () => cfg.latency ?? estLatency();
+function applyLatency() {
+  if (recDelay) recDelay.delayTime.value = Math.min(1500, Math.max(0, latencyMs())) / 1000;
+  $("latency").value = latencyMs();
+  $("latAuto").textContent = cfg.latency == null ? "(estimé)" : "";
+}
+$("latency").onchange = e => {
+  const v = e.target.value.trim();
+  cfg.latency = v === "" ? null : Math.min(1500, Math.max(0, Math.round(+v) || 0));
+  applyLatency(); saveCfg();
+};
+// Où est le 1er clic dans le micro par rapport à la référence ? (tableaux d'échantillons alignés)
+function findLatency(ref, mic, sr) {
+  const peak = a => { let m = 0; for (const x of a) m = Math.max(m, Math.abs(x)); return m; };
+  const out = [], gap = Math.floor(sr * 0.8);
+  for (let i = 0; i < ref.length; i++) {
+    if (Math.abs(ref[i]) < 0.1) continue;
+    const noise = peak(mic.subarray(Math.max(0, i - Math.floor(sr * 0.05)), i));
+    const win = mic.subarray(i, Math.min(mic.length, i + gap)), pk = peak(win);
+    if (pk > 0.01 && pk > noise * 4) {
+      const thr = Math.max(noise * 2, pk * 0.3);
+      let k = 0; while (k < win.length && Math.abs(win[k]) < thr) k++;
+      out.push(k / sr * 1000);
+    }
+    i += gap;
+  }
+  if (out.length < 3) return null;
+  out.sort((a, b) => a - b);
+  const med = out[out.length >> 1];
+  const good = out.filter(x => Math.abs(x - med) < 15);
+  return good.length >= 3 ? { ms: Math.round(good.reduce((a, b) => a + b) / good.length), n: good.length, of: out.length } : null;
+}
+let measuring = false;
+async function measureLatency() {
+  if (measuring || rec) return;
+  if (!stream || !micSrc) return recStatus("Allume d'abord la caméra et le micro.", "err");
+  measuring = true; $("latMeasure").disabled = true;
+  recStatus("🎯 Mesure : 6 clics vont sortir des enceintes, ne joue pas pendant 6 secondes…");
+  try {
+    ensureCtx(); await ctx.resume();
+    const N = 6, step = 0.9, mg = ctx.createChannelMerger(2), ref = ctx.createGain(), sink = ctx.createGain();
+    const sp = ctx.createScriptProcessor(4096, 2, 2); sink.gain.value = 0;
+    micGain.connect(mg, 0, 0); ref.connect(mg, 0, 1);  // micro et clics, sur la même horloge que l'enregistrement
+    mg.connect(sp).connect(sink).connect(ctx.destination);
+    const A = [], B = [];
+    sp.onaudioprocess = e => { A.push(new Float32Array(e.inputBuffer.getChannelData(0))); B.push(new Float32Array(e.inputBuffer.getChannelData(1))); };
+    const t0 = ctx.currentTime + 0.6;
+    for (let k = 0; k < N; k++) {
+      const o = ctx.createOscillator(), g = ctx.createGain(), w = t0 + k * step;
+      o.type = "square"; o.frequency.value = 1500;
+      g.gain.setValueAtTime(0, w); g.gain.linearRampToValueAtTime(0.9, w + 0.001); g.gain.exponentialRampToValueAtTime(0.001, w + 0.05);
+      o.connect(g); g.connect(ctx.destination); g.connect(ref);
+      o.start(w); o.stop(w + 0.06);
+    }
+    await new Promise(r => setTimeout(r, (0.6 + N * step + 0.6) * 1000));
+    sp.onaudioprocess = null; micGain.disconnect(mg); mg.disconnect(); sp.disconnect(); sink.disconnect(); ref.disconnect();
+    const cat = L => { const n = L.reduce((a, b) => a + b.length, 0), r = new Float32Array(n); let o = 0; for (const b of L) { r.set(b, o); o += b.length; } return r; };
+    const res = findLatency(cat(B), cat(A), ctx.sampleRate);
+    if (!res) return recStatus("Je n'ai pas bien entendu les clics dans le micro. Monte le son des enceintes (ou approche le casque du micro), sans jouer, et recommence — ou règle le décalage à la main.", "err");
+    cfg.latency = res.ms; applyLatency(); saveCfg();
+    recStatus(`✅ Décalage mesuré : <b>${res.ms} ms</b> (${res.n} clics sur ${res.of}). Le morceau et les clics ajoutés à la vidéo seront retardés d'autant.`, "ok");
+  } finally { measuring = false; $("latMeasure").disabled = false; }
+}
+$("latMeasure").onclick = e => { e.currentTarget.blur(); measureLatency(); };
+
 function stopCam() {
   stream?.getTracks().forEach(t => t.stop());
   stream = null; cam.srcObject = null;
@@ -130,7 +208,7 @@ async function startCam() {
   micSrc?.disconnect();
   if (stream.getAudioTracks().length) { micSrc = ctx.createMediaStreamSource(stream); micSrc.connect(micGain); }
   $("camOff").hidden = true; $("recBtn").disabled = false;
-  recStatus("");
+  recStatus(""); applyLatency();
   await fillDevices();
   return true;
 }
@@ -151,7 +229,6 @@ $("micSel").onchange = e => { cfg.mic = e.target.value; saveCfg(); startCam(); }
 $("quality").onchange = e => { cfg.quality = e.target.value; saveCfg(); if (stream) startCam(); };
 $("mirror").onchange = e => { cfg.mirror = e.target.checked; saveCfg(); cam.classList.toggle("mirror", cfg.mirror); };
 $("micGain").oninput = e => { cfg.gain = +e.target.value; saveCfg(); if (micGain) micGain.gain.value = cfg.gain; };
-$("delay").onchange = e => { cfg.delay = e.target.value; saveCfg(); e.target.blur(); };
 
 // vumètre : la barre grise recule quand le son monte ; trait blanc = crête récente
 let peakHold = -100, peakAt = 0, loudAt = 0, clipAt = 0;
@@ -209,7 +286,7 @@ $("songShow").onchange = e => { cfg.songShow = e.target.checked; $("songPip").hi
 // =========================================================== métronome (au choix)
 // Avec un morceau : calé sur sa grille, avec le calage fait dans la page Morceaux (même navigateur).
 // Sans morceau : tempo libre, le 1er temps tombe au début de l'enregistrement.
-let songTimer = null, metroNodes = null, mSched = new Set(), mLast = 0, freeT0 = null;
+let songTimer = null, metroNodes = null, mSched = new Set(), mLast = 0, freeT0 = null, freeCount = 0;
 const mPending = new Set();
 function songGrid(s) {
   return { bpm: s.bpm, offset: s.offset || 0, meter: 4, accent: 0,
@@ -219,7 +296,7 @@ function ensureMetroNodes() {
   if (metroNodes || !ctx) return;
   const bus = ctx.createGain(), rec = ctx.createGain();
   bus.connect(ctx.destination);                         // dans le casque
-  bus.connect(rec).connect(dest);                       // et, au choix, dans la vidéo
+  bus.connect(rec).connect(ensureRecDelay());           // et, au choix, dans la vidéo (retardé comme le morceau)
   metroNodes = { bus, rec };
   applyMetroVol();
 }
@@ -245,11 +322,11 @@ function mClick(when, accent) {
 }
 const M_AHEAD = 0.12;
 function metroTick() {
-  if (!cfg.metro || !ctx) return;
-  ensureMetroNodes();
+  if (!ctx) return;
   const s = curSong();
   if (s) {
-    if (songTimer) return;                               // décompte en cours : ses clics sont déjà prévus
+    if (!cfg.metro || songTimer) return;                 // décompte en cours : ses clics sont déjà prévus
+    ensureMetroNodes();
     const t = songV.currentTime;
     if (t < mLast - 0.05 || t > mLast + 1) mReset();     // saut dans le morceau
     mLast = t;
@@ -262,10 +339,11 @@ function metroTick() {
       mSched.add(i);
       mClick(ctx.currentTime + (bt - t) / rate, ((i - g.accent) % g.meter + g.meter) % g.meter === 0);
     }
-  } else if (rec && freeT0 != null) {
+  } else if (rec && !paused && freeT0 != null) {         // tempo libre : décompte (freeCount temps) puis métronome
+    ensureMetroNodes();
     const per = 60 / cfg.metroBpm, now = ctx.currentTime, last = Math.floor((now + M_AHEAD - freeT0) / per);
     for (let i = Math.max(0, Math.ceil((now - freeT0) / per)); i <= last; i++) {
-      if (mSched.has(i)) continue;
+      if (mSched.has(i) || (i >= freeCount && !cfg.metro)) continue;
       mSched.add(i);
       mClick(freeT0 + i * per, i % cfg.metroMeter === 0);
     }
@@ -276,27 +354,46 @@ setInterval(metroTick, 25);
 songV.addEventListener("pause", () => { if (!songTimer) mReset(); });   // pas pendant le décompte
 // Décompte : le morceau démarre après N mesures de clics, qui prolongent sa grille vers l'arrière
 // (le morceau repart donc pile sur un temps, avec l'accent au bon endroit).
-function startSongWithCountIn(s) {
-  songV.pause(); songV.currentTime = cfg.songStart;
-  const g = songGrid(s), per = 60 / g.bpm, off = g.offset / 1000, n = cfg.countIn * g.meter;
-  if (!n || !ctx) { songV.play().catch(() => {}); return; }
-  ensureMetroNodes();
-  const i0 = Math.ceil((cfg.songStart - off) / per - 1e-6);      // 1er temps du morceau joué
-  const firstBt = off + (i0 - n) * per;                           // 1er clic du décompte (temps du morceau)
-  const T0 = ctx.currentTime + 0.1, wait = cfg.songStart - firstBt; // le morceau part à T0 + wait
-  for (let i = i0 - n; i < i0; i++)
-    mClick(T0 + (off + i * per - firstBt), ((i - g.accent) % g.meter + g.meter) % g.meter === 0);
-  recStatus(`Décompte : ${cfg.countIn} mesure${cfg.countIn > 1 ? "s" : ""}…`);
-  songTimer = setTimeout(() => { songTimer = null; recStatus(""); songV.play().catch(() => {}); },
-                         (T0 + wait - ctx.currentTime) * 1000);
+// Décompte en mesures (comme dans la page Morceaux) avant que ça joue : au départ d'une prise, à la
+// reprise après une pause, et quand on recommence (Espace Espace). Les clics prolongent la grille du
+// morceau (ou le tempo libre sans morceau), et les temps s'affichent en gros sur l'image.
+const countTimers = [];
+let playPos = 0;                                         // d'où le morceau repart à la fin du décompte
+function showBeat(k, when) {
+  countTimers.push(setTimeout(() => { const b = $("recCount"); b.hidden = false; b.textContent = k; },
+                              Math.max(0, (when - ctx.currentTime) * 1000)));
 }
-function cancelSongStart() { clearTimeout(songTimer); songTimer = null; }
+function clearCount() { countTimers.splice(0).forEach(clearTimeout); $("recCount").hidden = true; }
+function cancelSongStart() { clearTimeout(songTimer); songTimer = null; clearCount(); }
+function countMsg() { recStatus(`Décompte : ${cfg.countIn} mesure${cfg.countIn > 1 ? "s" : ""}…`); }
+function startPlaying(pos) {
+  cancelSongStart(); mReset(); ensureMetroNodes();
+  const s = curSong(), T0 = ctx.currentTime + 0.1;
+  if (s) {
+    playPos = pos; songV.pause(); songV.currentTime = pos;
+    const g = songGrid(s), per = 60 / g.bpm, off = g.offset / 1000, n = cfg.countIn * g.meter;
+    if (!n) { songV.play().catch(() => {}); return; }
+    const i0 = Math.ceil((pos - off) / per - 1e-6);              // 1er temps du morceau joué
+    const firstBt = off + (i0 - n) * per;                         // 1er clic du décompte (temps du morceau)
+    for (let i = i0 - n; i < i0; i++) {
+      const at = T0 + (off + i * per - firstBt), k = ((i - g.accent) % g.meter + g.meter) % g.meter;
+      mClick(at, k === 0); showBeat(k + 1, at);
+    }
+    countMsg();
+    songTimer = setTimeout(() => { songTimer = null; clearCount(); recStatus(""); songV.play().catch(() => {}); },
+                           (T0 + pos - firstBt - ctx.currentTime) * 1000);
+  } else {
+    const per = 60 / cfg.metroBpm, n = cfg.countIn * cfg.metroMeter;
+    freeT0 = T0; freeCount = n;                                   // les clics viennent de metroTick
+    for (let k = 0; k < n; k++) showBeat(k % cfg.metroMeter + 1, T0 + k * per);
+    if (n) { countMsg(); songTimer = setTimeout(() => { songTimer = null; clearCount(); recStatus(""); }, (T0 + n * per - ctx.currentTime) * 1000); }
+  }
+}
 
 function metroUI() {
   const s = curSong();
-  $("metroOpts").hidden = !(cfg.metro || (s && cfg.countIn > 0));
-  $("metroFree").hidden = !!s || !cfg.metro;
-  $("countInBox").hidden = !s;
+  $("metroOpts").hidden = !(cfg.metro || cfg.countIn > 0);
+  $("metroFree").hidden = !!s || !(cfg.metro || cfg.countIn > 0);
   if (s) { const g = songGrid(s); $("metroSong").textContent = `calé sur le morceau : ${Math.round(g.bpm * 100) / 100} BPM, ${g.meter} temps (réglages de la page Morceaux)`; }
   else $("metroSong").textContent = "";
 }
@@ -308,7 +405,7 @@ $("metroBpm").onchange = e => { cfg.metroBpm = Math.min(300, Math.max(30, +e.tar
 $("metroMeter").onchange = e => { cfg.metroMeter = Math.min(12, Math.max(1, Math.round(+e.target.value) || 4)); e.target.value = cfg.metroMeter; saveCfg(); };
 
 // =========================================================== enregistrement
-let rec = null, chunks = [], recT0 = 0, countdown = null, uploads = 0, lastSpace = 0;
+let rec = null, chunks = [], recT0 = 0, recAcc = 0, paused = false, uploads = 0, lastSpace = 0;
 let TAKES = [];                                         // prises sur le serveur (plus récente d'abord)
 const sessionTakes = new Set(), kept = new Set();       // prises de cette séance / cochées « Garder » (rien de coché au départ)
 const dropped = () => TAKES.filter(t => !kept.has(t.id)).map(t => t.id);
@@ -320,22 +417,8 @@ function recStatus(html, kind = "") { const el = $("recStatus"); el.innerHTML = 
 
 function onRecButton() {
   if (rec) return stopRec();
-  if (countdown) return cancelCountdown();
   if (!stream || $("recView").hidden) return;
-  ensureCtx();
-  let n = +cfg.delay;
-  if (!n) return beginRec();
-  const box = $("recCount"); box.hidden = false; box.textContent = n;
-  $("recBtn").textContent = "✕ Annuler le départ";
-  countdown = setInterval(() => {
-    n--;
-    if (n > 0) { box.textContent = n; return; }
-    cancelCountdown(); beginRec();
-  }, 1000);
-}
-function cancelCountdown() {
-  clearInterval(countdown); countdown = null;
-  $("recCount").hidden = true; $("recBtn").textContent = "⏺ Enregistrer";
+  ensureCtx(); beginRec();
 }
 function beginRec() {
   const mime = pickMime();
@@ -356,30 +439,52 @@ function beginRec() {
   const s = curSong();
   const meta = { song: s ? { id: s.id, title: s.title + (stemsOn() ? " (sans guitare)" : ""), start: cfg.songStart } : null };
   r.onstop = () => {
+    if (r.discard) return;                               // prise de moins d'une seconde, recommencée aussitôt
     if (!mine.length) return recStatus("L'enregistrement est vide (aucune image reçue de la caméra).", "err");
     upload(new Blob(mine, { type: r.mimeType || mime || "video/webm" }), meta);
   };
   r.onerror = e => recStatus("Erreur pendant l'enregistrement : " + esc(e.error?.message || "inconnue"), "err");
   rec = r;
   rec.start(1000);
-  recT0 = performance.now();
-  mReset(); freeT0 = ctx.currentTime + 0.05;
-  $("recBadge").hidden = false; $("toSort").disabled = true;
+  recT0 = performance.now(); recAcc = 0; paused = false;
+  $("recBadge").hidden = false; $("recBadge").classList.remove("paused"); $("toSort").disabled = true;
   $("recBtn").textContent = "⏹ Arrêter"; $("recBtn").classList.add("on");
   for (const id of ["camSel", "micSel", "quality", "songSel"]) $(id).disabled = true;
   recStatus("");
-  if (s) { songV.controls = false; startSongWithCountIn(s); }
+  if (s) songV.controls = false;
+  startPlaying(cfg.songStart);
 }
-setInterval(() => { if (rec) $("recTime").textContent = fmt((performance.now() - recT0) / 1000); }, 250);
+const recElapsed = () => (recAcc + (paused ? 0 : performance.now() - recT0)) / 1000;
+setInterval(() => { if (rec) $("recTime").textContent = fmt(recElapsed()); }, 250);
+
+// Espace : pause / reprise de la prise (la reprise refait le décompte, depuis là où le morceau s'était arrêté)
+function pauseRec() {
+  if (!rec || paused) return;
+  rec.pause(); paused = true;
+  recAcc += performance.now() - recT0;
+  const s = curSong();
+  if (s) playPos = songTimer ? playPos : songV.currentTime;     // en plein décompte : on repartira du même endroit
+  cancelSongStart(); mReset(); songV.pause();
+  $("recBadge").classList.add("paused");
+  recStatus("⏸ En pause. <kbd>Espace</kbd> pour reprendre (avec le décompte), <kbd>Espace</kbd> <kbd>Espace</kbd> pour recommencer la prise, <kbd>R</kbd> pour la finir.");
+}
+function resumeRec() {
+  if (!rec || !paused) return;
+  rec.resume(); paused = false; recT0 = performance.now();
+  $("recBadge").classList.remove("paused");
+  recStatus("");
+  startPlaying(curSong() ? playPos : 0);
+}
 function stopRec(again = false) {
   const r = rec; rec = null;
   recStatus("Finalisation de la prise…");
-  r.stop();
+  if (again && recElapsed() < 1) r.discard = true;      // Espace Espace juste après le départ : rien à garder
+  r.stop(); paused = false;
   mReset(); freeT0 = null; cancelSongStart();
   songV.pause();
   if (again) return;
   songV.controls = true; $("toSort").disabled = false;
-  $("recBadge").hidden = true; $("recTime").textContent = "0:00";
+  $("recBadge").hidden = true; $("recBadge").classList.remove("paused"); $("recTime").textContent = "0:00";
   $("recBtn").textContent = "⏺ Enregistrer"; $("recBtn").classList.remove("on");
   for (const id of ["camSel", "micSel", "quality", "songSel"]) $(id).disabled = false;
 }
@@ -391,12 +496,13 @@ function restartRec() {
   stopRec(true);
   beginRec();
   if (!songTimer) recStatus("🔁 Prise recommencée : la précédente est rangée dans les prises.");
+  else recStatus(`🔁 Prise recommencée · décompte : ${cfg.countIn} mesure${cfg.countIn > 1 ? "s" : ""}…`);
 }
 
 // Les prises partent au serveur en arrière-plan : on peut enchaîner sans attendre.
 function upload(blob, meta) {
   uploads++; sortUI();
-  const quiet = () => rec || countdown;                 // pas de message pendant une prise
+  const quiet = () => rec;                 // pas de message pendant une prise
   if (!quiet()) recStatus("Envoi de la prise…");
   const xhr = new XMLHttpRequest();
   xhr.open("POST", "/api/takes");
@@ -479,7 +585,7 @@ function stopSortVideos() {
   shownIds = "";
 }
 function openSort() {
-  if (rec || countdown) return;
+  if (rec) return;
   stopCam(); songV.pause();
   take.pause(); take.removeAttribute("src"); take.load(); T = null;
   $("recView").hidden = $("editView").hidden = true; $("sortView").hidden = false;
@@ -506,7 +612,7 @@ const saveSt = () => T && localStorage.setItem("prise-" + T.id, JSON.stringify(s
 
 function openEditor(t) {
   if (!t || t.error) return recStatus(t?.error || "Prise introuvable", "err");
-  stopCam(); cancelCountdown(); stopSortVideos();
+  stopCam(); stopSortVideos();
   T = t; hist = [];
   $("recView").hidden = $("sortView").hidden = true; $("editView").hidden = false;
   $("edTitle").textContent = "Montage — " + new Date(t.created * 1000).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })
@@ -712,13 +818,13 @@ document.addEventListener("keydown", e => {
   } else if (!$("recView").hidden) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "r" || e.key === "R") { e.preventDefault(); onRecButton(); }
-    else if (e.key === "Escape" && countdown) cancelCountdown();
-    else if (e.key === " " && rec) {                    // Espace, Espace : recommencer la prise
+    else if (e.key === " ") {                          // Espace : départ / pause / reprise ; deux fois : recommencer
       e.preventDefault(); e.target.blur?.();
       if (e.repeat) return;
       const now = performance.now();
-      if (now - lastSpace < 600) { lastSpace = 0; restartRec(); }
-      else { lastSpace = now; recStatus("Encore <kbd>Espace</kbd> pour recommencer la prise…"); }
+      if (rec && now - lastSpace < 600) { lastSpace = 0; return restartRec(); }
+      lastSpace = now;
+      if (!rec) onRecButton(); else if (paused) resumeRec(); else pauseRec();
     }
   }
 });
@@ -731,7 +837,7 @@ addEventListener("unhandledrejection", e => showError(e.reason?.message || Strin
 // le son ne peut démarrer qu'après un premier clic sur la page (règle des navigateurs)
 document.addEventListener("pointerdown", () => { if (ctx?.state === "suspended") ctx.resume(); });
 $("mirror").checked = cfg.mirror; cam.classList.toggle("mirror", cfg.mirror);
-$("quality").value = cfg.quality; $("delay").value = cfg.delay; $("micGain").value = cfg.gain;
+$("quality").value = cfg.quality; $("micGain").value = cfg.gain;
 $("metroOn").checked = cfg.metro; $("metroVol").value = cfg.metroVol; $("metroInRec").checked = cfg.metroInRec;
 $("countIn").value = cfg.countIn; $("metroBpm").value = cfg.metroBpm; $("metroMeter").value = cfg.metroMeter; metroUI();
 $("songMode").value = cfg.songMode; $("songVol").value = cfg.songVol; $("songInRec").checked = cfg.songInRec; $("songShow").checked = cfg.songShow;
