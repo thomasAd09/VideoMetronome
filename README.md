@@ -139,7 +139,8 @@ Page `enregistrer.html` : se filmer en jouant, puis garder seulement les bons pa
   Avec le module Pistes, le fond peut être la **version sans guitare** (pistes séparées par l'IA) :
   tu joues à la place du guitariste, et la vidéo contient le morceau sans sa guitare + la tienne.
 - **Métronome au choix** pendant la prise : calé sur le morceau (avec le calage fait dans la page Morceaux),
-  ou à tempo libre sans morceau. Clics au casque seulement, ou aussi dans la vidéo.
+  ou à tempo libre sans morceau (réglable au clavier ou en tapant le tempo : 👆 Tap ou touche <kbd>T</kbd>).
+  Clics au casque seulement, ou aussi dans la vidéo.
 - Le volume du morceau se règle avec le curseur ou avec la commande du clip, en son original comme sans guitare.
 - **Décalage guitare / morceau** compensé : le son met du temps à sortir des enceintes (ou du casque) et à entrer
   dans le micro, donc ta guitare arrive en retard sur le morceau ajouté au propre. Le bouton **🎯 Mesurer** fait

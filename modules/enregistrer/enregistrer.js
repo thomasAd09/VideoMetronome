@@ -402,6 +402,17 @@ $("countIn").onchange = e => { cfg.countIn = +e.target.value; metroUI(); saveCfg
 $("metroVol").oninput = e => { cfg.metroVol = +e.target.value; applyMetroVol(); saveCfg(); };
 $("metroInRec").onchange = e => { cfg.metroInRec = e.target.checked; applyMetroVol(); saveCfg(); };
 $("metroBpm").onchange = e => { cfg.metroBpm = Math.min(300, Math.max(30, +e.target.value || 100)); e.target.value = cfg.metroBpm; mReset(); saveCfg(); };
+// Tap tempo : au moins 3 appuis réguliers (les appuis de plus de 2,5 s sont oubliés)
+let taps = [];
+function tapTempo() {
+  const now = performance.now();
+  taps = taps.filter(t => now - t < 2500); taps.push(now);
+  if (taps.length < 3) return recStatus(`👆 Tap : continue à taper en rythme (${taps.length}/3)…`);
+  cfg.metroBpm = Math.min(300, Math.max(30, Math.round(60000 / ((taps.at(-1) - taps[0]) / (taps.length - 1)))));
+  $("metroBpm").value = cfg.metroBpm; mReset(); saveCfg();
+  recStatus(`👆 Tempo : <b>${cfg.metroBpm} BPM</b> (${taps.length} appuis)`);
+}
+$("metroTap").onclick = e => { e.currentTarget.blur(); tapTempo(); };
 $("metroMeter").onchange = e => { cfg.metroMeter = Math.min(12, Math.max(1, Math.round(+e.target.value) || 4)); e.target.value = cfg.metroMeter; saveCfg(); };
 
 // =========================================================== enregistrement
@@ -818,6 +829,7 @@ document.addEventListener("keydown", e => {
   } else if (!$("recView").hidden) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "r" || e.key === "R") { e.preventDefault(); onRecButton(); }
+    else if ((e.key === "t" || e.key === "T") && !$("metroFree").hidden && !$("metroOpts").hidden) { e.preventDefault(); tapTempo(); }
     else if (e.key === " ") {                          // Espace : départ / pause / reprise ; deux fois : recommencer
       e.preventDefault(); e.target.blur?.();
       if (e.repeat) return;
