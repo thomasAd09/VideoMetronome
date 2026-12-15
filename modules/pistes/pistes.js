@@ -20,7 +20,7 @@ const PRESETS = {
   "Tout": { mute: [] },
 };
 
-let song = null, st = null, iaReady = null, installer = "installer-ia.sh";
+let song = null, st = null, iaReady = null, ia = {};   // ia : réponse de /api/separation
 let audios = {};                       // piste -> <audio>
 let active = false, muting = false;
 let job = null;                        // {vid, id, message, progress, error}
@@ -145,10 +145,20 @@ function render() {
     if (mine && !mine.error) {
       h += `<span class="sp-prog"><span style="width:${mine.progress}%"></span></span>
             <span class="hint sp-inline">${mine.message}</span></div>`;
+    } else if (iaReady === false && ia.install) {
+      h += `<span class="sp-prog"><span style="width:${ia.install.progress || 0}%"></span></span>
+            <span class="hint sp-inline">Installation de l'IA : ${ia.install.message || "…"}</span></div>
+            <p class="hint">Tu peux continuer à jouer pendant ce temps (ça peut prendre 10 à 30 minutes).</p>`;
+    } else if (iaReady === false && ia.can_install) {
+      h += `<button id="spInstall">Installer l'IA</button>
+            <span class="hint sp-inline">Une seule fois, ~3 Go à télécharger, ~4 Go sur le disque${ia.gpu ? ` (utilisera ta ${ia.gpu})` :
+            " (sans carte graphique compatible, chaque séparation prendra quelques minutes)"}.</span></div>
+            <p class="hint">Pour retirer la guitare (ou le chant…) du vrai son du morceau.</p>`;
+      if (ia.error) h += `<p class="hint err">${ia.error}</p>`;
     } else if (iaReady === false) {
       h += `</div><p class="hint">Pour retirer la guitare (ou le chant…) du vrai son du morceau, installe l'IA une fois :
             dans un terminal Ubuntu : <kbd>sudo apt install python3-venv</kbd> puis
-            <kbd>bash "${installer}"</kbd> (~3 Go à télécharger). Relance ensuite l'application.</p>`;
+            <kbd>bash "installed/pistes/installer-ia.sh"</kbd> (~3 Go). Relance ensuite l'application.</p>`;
     } else {
       h += `<button id="spGo"${iaReady ? "" : " disabled"}>Séparer les pistes</button>
             <span class="hint sp-inline">Retire la guitare (ou le chant…) du vrai son du morceau.
@@ -157,6 +167,7 @@ function render() {
     }
     panel.innerHTML = h;
     el("spGo")?.addEventListener("click", separate);
+    el("spInstall")?.addEventListener("click", installIA);
     return;
   }
   const solo = st.solo;
@@ -223,8 +234,32 @@ function load(s) {
   render();
 }
 
-fetch("/api/separation").then(r => r.json()).then(d => { iaReady = !!d.available; installer = d.installer || installer; render(); })
-  .catch(() => { iaReady = false; render(); });
+// L'IA s'installe depuis l'application (Windows, Mac, Linux) : on suit la tâche jusqu'au bout.
+async function checkIA() {
+  try {
+    const d = await (await fetch("/api/separation")).json();
+    ia = { ...d, error: ia.error }; iaReady = !!d.available;
+    if (d.job) return followInstall(d.job);
+  } catch { iaReady = false; }
+  render();
+}
+async function followInstall(jid) {
+  while (true) {
+    const j = await (await fetch("/api/job/" + jid)).json().catch(() => ({ state: "error", message: "Le serveur ne répond plus." }));
+    if (j.state !== "running") {
+      ia.install = null; ia.error = j.state === "error" ? j.message : null;
+      return checkIA();
+    }
+    ia.install = j; iaReady = false; render();
+    await new Promise(r => setTimeout(r, 1000));
+  }
+}
+async function installIA() {
+  ia.error = null;
+  const r = await fetch("/api/separation/install", { method: "POST" }).then(r => r.json()).catch(() => ({}));
+  if (r.job) followInstall(r.job); else { ia.error = "Impossible de lancer l'installation."; render(); }
+}
+checkIA();
 
 window.stemsPanel = { load };
 })();

@@ -19,6 +19,7 @@
     <label>BPM approx. <input type="number" id="addBpm" min="30" max="300" step="0.1" placeholder="auto"></label>
     <button type="submit" id="addBtn">Télécharger et analyser</button>
     <p id="addStatus"></p>
+    <p id="toolsBar" class="hint" hidden></p>
   </form>
   <p class="hint" id="empty" hidden>Aucun morceau pour l'instant : colle un lien YouTube ci-dessus.</p>
   <div class="vwrap">
@@ -329,6 +330,35 @@ async function refreshSongs(selectId) {
 
 function status(msg, kind = "") { const el = $("addStatus"); el.textContent = msg; el.className = kind; }
 
+// Premier lancement de l'application autonome : elle télécharge ffmpeg, yt-dlp et deno.
+// En attendant, on montre où elle en est et on ne peut pas encore ajouter de morceau.
+let toolsReady = true;
+async function watchTools() {
+  let t;
+  try { t = await (await fetch("/api/tools")).json(); } catch { return; }
+  const bar = $("toolsBar");
+  toolsReady = t.ready && !t.job;
+  $("addBtn").disabled = !toolsReady;
+  if (t.job) {
+    const j = await (await fetch("/api/job/" + t.job)).json().catch(() => ({}));
+    bar.textContent = "⏳ Préparation (une seule fois) : " + (j.message || "téléchargement des outils…");
+    bar.className = "hint"; bar.hidden = false;
+    return setTimeout(watchTools, 800);
+  }
+  if (t.error || !t.ready) {
+    bar.innerHTML = "";
+    bar.append(t.error ? "⚠ " + t.error + " " : `⚠ Il manque : ${t.missing.join(", ")}. `);
+    if (t.can_install) {
+      const b = document.createElement("button"); b.className = "small"; b.textContent = "Réessayer";
+      b.onclick = async () => { await fetch("/api/tools/install", { method: "POST" }); watchTools(); };
+      bar.append(b);
+    } else bar.append("Installe-les (voir le README), puis relance l'application.");
+    bar.className = "hint err"; bar.hidden = false;
+    return;
+  }
+  if (!bar.hidden && bar.textContent.startsWith("⏳")) { bar.textContent = "✅ Outils prêts : tu peux ajouter un morceau."; bar.className = "hint ok"; }
+}
+
 $("addForm").onsubmit = async e => {
   e.preventDefault();
   const btn = $("addBtn"); btn.disabled = true;
@@ -370,7 +400,7 @@ VM.panels($("panels"))
     panelIds = (await VM.enabled()).filter(m => m.panel).map(m => m.panel.id);
     $("moreHint").hidden = panelIds.length > 0;
   })
-  .then(() => refreshSongs(location.hash.slice(1)))
+  .then(() => { watchTools(); return refreshSongs(location.hash.slice(1)); })
   .catch(() => status("Le serveur ne répond pas : ouvre l'application depuis le raccourci du bureau.", "err"));
 </script>
 </body>

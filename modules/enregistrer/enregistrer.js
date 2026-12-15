@@ -788,7 +788,7 @@ $("edSave").onclick = async () => {
       $("edProg").firstElementChild.style.width = (j.progress || 0) + "%";
       if (j.state !== "done") { edStatus(j.message); continue; }
       if (del) localStorage.removeItem("prise-" + id);
-      edStatus(`✅ Enregistré dans <b>${esc(j.folder)}</b> :<ul class="ed-files">${j.files.map(f => `<li>${esc(f.split("\\").pop())}</li>`).join("")}</ul>
+      edStatus(`✅ Enregistré dans <b>${esc(j.folder)}</b> :<ul class="ed-files">${j.files.map(f => `<li>${esc(f.split(/[\\/]/).pop())}</li>`).join("")}</ul>
         <button class="small" id="edOpen">📂 Ouvrir le dossier</button> <button id="edList">✂ Autres prises</button>
         <button class="small" id="edNew">🎥 Nouvelle prise</button>`, "ok");
       $("edOpen").onclick = () => fetch("/api/recordings/open", { method: "POST" });

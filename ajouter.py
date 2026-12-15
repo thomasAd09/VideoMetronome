@@ -8,8 +8,9 @@ Sans dépendance : il faut seulement yt-dlp et ffmpeg.
 """
 import argparse, array, json, math, os, re, subprocess, sys, threading
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-SONGS_DIR = os.path.join(HERE, "songs")
+import plateforme
+
+SONGS_DIR = os.path.join(plateforme.DATA, "songs")
 SONGS_JSON = os.path.join(SONGS_DIR, "songs.json")
 _lock = threading.Lock()
 
@@ -35,8 +36,17 @@ def save_songs(songs):
     os.replace(tmp, SONGS_JSON)
 
 
+def _missing(cmd):
+    name = os.path.splitext(os.path.basename(cmd[0]))[0]
+    return AddError(f"{name} est introuvable : relance l'application pour qu'elle le télécharge"
+                    f" (ou installe-le toi-même).")
+
+
 def _run(cmd, what):
-    r = subprocess.run(cmd, capture_output=True)
+    try:
+        r = subprocess.run(cmd, capture_output=True)
+    except OSError:
+        raise _missing(cmd)
     if r.returncode:
         err = r.stderr.decode(errors="replace").strip().splitlines()
         err = [l for l in err if not l.startswith("WARNING")]
@@ -46,7 +56,8 @@ def _run(cmd, what):
 
 def download(url, log=print):
     log("Lecture des infos de la vidéo…")
-    info = json.loads(_run(["yt-dlp", "--no-playlist", "-J", "--no-warnings", url],
+    ytdlp = [plateforme.cmd("yt-dlp"), *plateforme.ytdlp_args()]
+    info = json.loads(_run([*ytdlp, "--no-playlist", "-J", "--no-warnings", url],
                            "La lecture du lien"))
     vid, title = info["id"], info["title"]
     os.makedirs(SONGS_DIR, exist_ok=True)
@@ -54,11 +65,14 @@ def download(url, log=print):
     if os.path.exists(out):
         return vid, title, out
     log(f"Téléchargement : {title}")
-    p = subprocess.Popen(
-        ["yt-dlp", "--no-playlist", "--no-warnings", "--newline",
+    cmd = [*ytdlp, "--no-playlist", "--no-warnings", "--newline",
          "-f", "bv*[ext=mp4][vcodec^=avc1][height<=720]+ba[ext=m4a]/b[ext=mp4]",
-         "--merge-output-format", "mp4", "-o", out, url],
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+         "--merge-output-format", "mp4", "-o", out, url]
+    try:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, encoding="utf-8", errors="replace")
+    except OSError:
+        raise _missing(cmd)
     last, part = "", -1
     for line in p.stdout:
         m = re.search(r"\[download\]\s+(\d+(?:\.\d+)?)%", line)
@@ -77,7 +91,7 @@ def download(url, log=print):
 
 
 def onset_envelope(path):
-    raw = _run(["ffmpeg", "-v", "error", "-i", path, "-ac", "1", "-ar", str(SR),
+    raw = _run([plateforme.cmd("ffmpeg"), "-v", "error", "-i", path, "-ac", "1", "-ar", str(SR),
                 "-f", "s16le", "-"], "La lecture de l'audio")
     s = array.array("h"); s.frombytes(raw[: len(raw) // 2 * 2])
     e = [math.log1p(sum(x * x for x in s[i:i + HOP]) / HOP) for i in range(0, len(s) - HOP, HOP)]

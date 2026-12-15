@@ -1,0 +1,75 @@
+# Fabrique l'application autonome pour Windows et Mac, puis l'essaie.
+# Lancement : onglet « Actions » de GitHub > Application > Run workflow, en poussant une étiquette v*,
+# ou tout seul quand on modifie le code propre à l'application autonome.
+# Les fichiers fabriqués se téléchargent en bas de la page du lancement (« Artifacts »).
+name: Application
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+    tags: ["v*"]          # (pour les étiquettes, GitHub ignore le filtre paths)
+    paths: ["app.py", "plateforme.py", "serveur.py", ".github/workflows/application.yml", "outils-build/**"]
+
+jobs:
+  fabriquer:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            nom: VideoMetronome-Windows
+          - os: macos-latest
+            nom: VideoMetronome-Mac-puce-Apple
+          - os: macos-15-intel
+            nom: VideoMetronome-Mac-Intel
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: PyInstaller
+        run: python -m pip install pyinstaller
+
+      - name: Fabriquer
+        shell: bash
+        run: |
+          SEP=":"; [ "$RUNNER_OS" = "Windows" ] && SEP=";"
+          # les modules (téléchargés ensuite) importent ces morceaux de Python : on les embarque
+          HIDDEN=""
+          for m in array datetime glob uuid math shutil statistics random struct wave zipfile tarfile gzip \
+                   hashlib base64 tempfile collections itertools functools urllib.parse importlib.util; do
+            HIDDEN="$HIDDEN --hidden-import $m"
+          done
+          python -m PyInstaller --noconfirm --clean --windowed --name VideoMetronome \
+            $( [ "$RUNNER_OS" = "Windows" ] && echo --onefile ) \
+            --osx-bundle-identifier io.github.thomasad09.videometronome \
+            --add-data "web${SEP}web" $HIDDEN app.py
+
+      - name: Essayer (outils, modules, page, un morceau)
+        shell: bash
+        env:
+          VM_MODULES_SOURCE: ${{ github.workspace }}/modules
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then EXE=dist/VideoMetronome.exe
+          else EXE=dist/VideoMetronome.app/Contents/MacOS/VideoMetronome; fi
+          python modules/catalogue.py
+          python outils-build/essai.py "$EXE"
+
+      - name: Emballer
+        shell: bash
+        run: |
+          mkdir -p sortie
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cp dist/VideoMetronome.exe sortie/VideoMetronome.exe
+          else
+            ditto -c -k --keepParent dist/VideoMetronome.app "sortie/${{ matrix.nom }}.zip"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.nom }}
+          path: sortie/*

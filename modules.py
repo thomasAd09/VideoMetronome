@@ -13,10 +13,11 @@ Les modules installés vont dans installed/<id>/ ; installed/state.json retient 
 """
 import importlib.util, json, os, re, shutil, sys, threading, urllib.error, urllib.request
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-INSTALLED = os.path.join(HERE, "installed")
+import plateforme
+
+INSTALLED = os.path.join(plateforme.DATA, "installed")
 STATE = os.path.join(INSTALLED, "state.json")
-LOCAL = os.path.join(HERE, "modules")
+LOCAL = os.path.join(plateforme.APP_DIR, "modules")
 GITHUB = "https://raw.githubusercontent.com/thomasAd09/VideoMetronome/main/modules"
 ID_RE = re.compile(r"^[a-z0-9-]{1,30}$")
 FILE_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,80}$")
@@ -231,8 +232,8 @@ def _load(mid):
     path = os.path.join(INSTALLED, mid, m["server"])
     spec = importlib.util.spec_from_file_location(f"vm_module_{mid.replace('-', '_')}", path)
     mod = importlib.util.module_from_spec(spec)
-    if HERE not in sys.path:
-        sys.path.insert(0, HERE)        # les modules importent ajouter, taches…
+    if plateforme.APP_DIR not in sys.path:
+        sys.path.insert(0, plateforme.APP_DIR)        # les modules importent ajouter, taches…
     try:
         spec.loader.exec_module(mod)
         if hasattr(mod, "on_start"):

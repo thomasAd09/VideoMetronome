@@ -73,12 +73,12 @@ données (morceaux, pistes, prises) sont conservés.
 *Module `pistes`*.
 - Le vrai son du morceau est découpé par **[Demucs](https://github.com/facebookresearch/demucs)** (`htdemucs_6s`)
   en 6 pistes : batterie, basse, chant, **guitare**, piano et reste. Le calcul se fait une seule fois par morceau,
-  en ~30 s avec une carte graphique NVIDIA (plus long au processeur).
+  en ~30 s avec une carte graphique NVIDIA (avec une puce Apple, c'est un peu plus long ; au processeur, quelques minutes).
 - **Mixeur** sous la vidéo : volume, muet et solo pour chaque piste ; bascule **son original / pistes séparées**.
 - Préréglages **Sans guitare** (pour jouer à la place du guitariste, sur le vrai son), **Guitare seule**
   (pour relever une partie), **Sans chant**, **Tout**, et touche <kbd>G</kbd> pour couper / remettre la guitare.
 - Les pistes restent **calées sur la vidéo** : pause, saut, boucle A–B, ralenti sans changer la hauteur, décompte.
-- Facultatif : il faut installer l'IA une fois (voir [Installation](#installation)).
+- L'IA s'installe une fois, **depuis l'encart du module** (bouton *Installer l'IA*, ~3 Go à télécharger).
 
 ### 🔁 Boucle A–B, ralenti et accélération progressive
 *Module `boucle`*.
@@ -154,24 +154,46 @@ Page `enregistrer.html` : se filmer en jouant, puis garder seulement les bons pa
   - **blancs du début et de la fin enlevés automatiquement** ;
   - coupes (<kbd>C</kbd>) déplaçables à la souris, parties gardées ou supprimées (<kbd>X</kbd>), annuler (<kbd>Ctrl</kbd>+<kbd>Z</kbd>) ;
   - aperçu du résultat, qui saute les parties supprimées.
-- **Export MP4** (H.264 / AAC, lisible partout) dans `Vidéos\Guitare`, en un seul fichier ou un fichier par partie,
+- **Export MP4** (H.264 / AAC, lisible partout) dans `Vidéos\Guitare` (`Films/Guitare` sur Mac), en un seul fichier ou un fichier par partie,
   avec un mini fondu sonore à chaque coupe. Les prises pas encore montées sont gardées et peuvent être reprises plus tard.
 
 ---
 
 ## Installation
 
-Pensé pour **Windows + WSL (Ubuntu)** ; fonctionne aussi sous Linux.
+### Windows et Mac : l'application (le plus simple)
 
-1. Dans Ubuntu (WSL), installer les outils :
+Rien à installer à côté : télécharge le fichier de ton système dans les
+[Releases](https://github.com/thomasAd09/VideoMetronome/releases) :
+
+| Système | Fichier |
+|---|---|
+| Windows 10 / 11 | `VideoMetronome.exe` |
+| Mac avec puce Apple (M1, M2…) | `VideoMetronome-Mac-puce-Apple.zip` |
+| Mac Intel | `VideoMetronome-Mac-Intel.zip` |
+
+- **Windows** : double-clic sur `VideoMetronome.exe`. Windows peut afficher « Windows a protégé votre ordinateur »
+  (l'application n'est pas signée) : *Informations complémentaires* → *Exécuter quand même*.
+- **Mac** : dézippe, range `VideoMetronome.app` dans *Applications*. La première fois, **clic droit → Ouvrir**
+  (puis *Ouvrir*), car l'application n'est pas signée par Apple. Ensuite, un double-clic suffit.
+
+Au premier lancement, l'application télécharge ses outils (ffmpeg, yt-dlp, deno : ~200 Mo, une seule fois),
+puis ouvre la page dans ton navigateur. Une petite fenêtre « Vidéo + métronome » reste ouverte :
+la fermer arrête l'application. Les modules s'installent ensuite depuis la page **🧩 Modules**,
+et l'IA du module Pistes depuis son encart (NVIDIA sous Windows, puce Apple sur Mac, sinon le processeur).
+
+Tes données (morceaux, pistes, prises, outils, IA) sont rangées dans
+`%LOCALAPPDATA%\VideoMetronome` (Windows) ou `~/Library/Application Support/VideoMetronome` (Mac) ;
+les vidéos que tu exportes vont dans `Vidéos\Guitare` (Windows) ou `Films/Guitare` (Mac).
+
+### Linux ou WSL (Ubuntu sous Windows) : depuis le code
+
+1. Installer Python et ffmpeg :
    ```bash
    sudo apt install python3 ffmpeg
    ```
-   puis [`yt-dlp`](https://github.com/yt-dlp/yt-dlp), dans une version récente :
-   ```bash
-   sudo curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && sudo chmod +x /usr/local/bin/yt-dlp
-   ```
-   Aucune bibliothèque Python n'est nécessaire.
+   Aucune bibliothèque Python n'est nécessaire. S'il manque [`yt-dlp`](https://github.com/yt-dlp/yt-dlp)
+   ou deno, l'application les télécharge elle-même dans son dossier `outils/`.
 2. Récupérer l'application :
    - **version de base** (recommandé) : télécharge `VideoMetronome-base.zip` dans les
      [Releases](https://github.com/thomasAd09/VideoMetronome/releases), puis dézippe-le dans Ubuntu
@@ -185,25 +207,17 @@ Pensé pour **Windows + WSL (Ubuntu)** ; fonctionne aussi sous Linux.
    python3 serveur.py
    ```
    La page s'ouvre sur http://localhost:8765 (options : `--port 8765`, `--no-browser`).
-4. Facultatif : créer un **raccourci sur le bureau Windows** qui lance tout en un double-clic :
+4. Facultatif, sous WSL : créer un **raccourci sur le bureau Windows** qui lance tout en un double-clic :
    ```bash
    bash creer-raccourci.sh
    ```
    Le serveur tourne dans une fenêtre réduite ; la fermer arrête l'application.
-
 5. **Ajouter des modules** : page **🧩 Modules** dans l'application, bouton *Installer*.
-6. Pour le module **Pistes séparées par IA**, il faut en plus installer l'IA une fois
-   (Demucs + PyTorch, ~3 Go, rangés dans `~/.local/share/videometronome-ia/venv`). Une carte NVIDIA
-   accélère beaucoup le calcul, mais le processeur suffit :
-   ```bash
-   sudo apt install python3-venv
-   bash installed/pistes/installer-ia.sh
-   ```
-   Puis relancer l'application. (L'encart du module rappelle la commande exacte.)
+   L'IA du module Pistes s'installe depuis son encart (dans `~/.local/share/videometronome-ia/venv`).
 
 Navigateur conseillé : Chrome ou Edge (Firefox fonctionne aussi).
 
-> Les vidéos téléchargées restent dans `songs/` sur ton PC et ne sont jamais envoyées nulle part.
+> Les vidéos téléchargées restent sur ton ordinateur et ne sont jamais envoyées nulle part.
 > Ne télécharge que des vidéos que tu as le droit de télécharger.
 
 ---
@@ -283,6 +297,9 @@ Un module est un dossier `modules/<id>/` avec un `module.json` et ses fichiers :
 | Fichier | Rôle |
 |---|---|
 | `serveur.py` | serveur HTTP local + API de base |
+| `plateforme.py` | ce qui dépend du système : dossiers, outils (ffmpeg, yt-dlp, deno) téléchargés au besoin, navigateur |
+| `app.py` | point d'entrée de l'application Windows / Mac (petite fenêtre, journal) |
+| `.github/workflows/application.yml`, `outils-build/essai.py` | fabrication de l'app Windows / Mac par GitHub, et son essai |
 | `ajouter.py` | téléchargement (yt-dlp) et détection du tempo et du premier temps |
 | `modules.py` | gestionnaire de modules (catalogue, téléchargement, activation, routes) |
 | `taches.py` | tâches longues suivies par la page |
@@ -295,4 +312,4 @@ Un module est un dossier `modules/<id>/` avec un `module.json` et ses fichiers :
 | `web/base.css` | styles communs |
 | `modules/<id>/` | sources des modules ; `modules/catalog.json` = catalogue (`modules/catalogue.py`) |
 | `installed/` | modules installés (non versionné) |
-| `songs/`, `stems/`, `prises/` | morceaux, pistes séparées, prises filmées (non versionnés) |
+| `songs/`, `stems/`, `prises/`, `outils/` | morceaux, pistes séparées, prises filmées, outils téléchargés (non versionnés) |

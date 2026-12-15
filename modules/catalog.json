@@ -3,14 +3,14 @@
   "id": "pistes",
   "name": "Pistes séparées par IA",
   "icon": "🎛",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "order": 10,
   "description": "Retire la guitare (ou le chant…) du vrai son du morceau : l'IA Demucs découpe batterie, basse, chant, guitare, piano et reste. Mixeur sous la vidéo, préréglages « Sans guitare », « Guitare seule », touche G.",
   "requires": [],
-  "note": "Demande ensuite d'installer l'IA une fois (~3 Go, carte NVIDIA conseillée).",
+  "note": "L'IA s'installe ensuite une fois, depuis l'encart Pistes (~3 Go ; carte NVIDIA ou puce Apple conseillée).",
   "page": false,
   "panel": true,
-  "size": 21507
+  "size": 28422
  },
  {
   "id": "boucle",
@@ -66,12 +66,12 @@
   "id": "enregistrer",
   "name": "Me filmer",
   "icon": "🎥",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "order": 60,
   "description": "Se filmer à la webcam en jouant (seul ou sur un morceau), puis garder les bons passages : blancs enlevés automatiquement, coupes, export MP4 dans Vidéos\\Guitare.",
   "requires": [],
   "page": true,
   "panel": false,
-  "size": 77834
+  "size": 78881
  }
 ]
