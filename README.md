@@ -142,6 +142,9 @@ Page `enregistrer.html` : se filmer en jouant, puis garder seulement les bons pa
   ou à tempo libre sans morceau. Clics au casque seulement, ou aussi dans la vidéo.
 - **Décompte** d'une ou deux mesures avant que le morceau démarre (même sans le métronome ensuite).
 - Le volume du morceau se règle avec le curseur ou avec la commande du clip, en son original comme sans guitare.
+- **Décalage guitare / morceau** compensé : le son met du temps à sortir des enceintes (ou du casque) et à entrer
+  dans le micro, donc ta guitare arrive en retard sur le morceau ajouté au propre. Le bouton **🎯 Mesurer** fait
+  écouter 6 clics au micro et retarde d'autant le morceau et les clics mis dans la vidéo (réglable à la main).
 - **Prises à la chaîne** : <kbd>Espace</kbd> <kbd>Espace</kbd> pendant une prise la recommence aussitôt
   (le morceau et son décompte repartent) ; la prise ratée est gardée de côté.
 - **✂ Passer au montage** : toutes les prises en vignettes, à revoir ; on coche celles à garder (rien n'est coché au départ), on supprime les autres d'un coup, puis on monte les bonnes.

@@ -52,6 +52,12 @@
           <label><input id="songShow" type="checkbox" checked> Voir le clip</label>
         </span>
       </div>
+      <div class="rec-row">
+        <label title="Ta guitare arrive en retard dans l'enregistrement (le son met du temps à sortir des enceintes ou du casque, et à entrer dans le micro). Le morceau et les clics ajoutés à la vidéo sont retardés d'autant.">Décalage guitare / son ajouté
+          <input id="latency" type="number" min="0" max="1500" step="5"> ms <small id="latAuto" class="hint"></small></label>
+        <button class="small" id="latMeasure" title="Fait écouter 6 clics au micro pour mesurer le retard (il faut que le micro les entende)">🎯 Mesurer</button>
+        <span class="hint">Si ta guitare est en retard sur le morceau dans la vidéo, mesure ou augmente ce décalage.</span>
+      </div>
       <p class="hint" id="songHint" hidden>Le morceau démarre en même temps que l'enregistrement. Avec un casque, le micro ne capte que ta guitare
         et la vidéo contient le morceau propre ; avec des enceintes, décoche « Son du morceau dans la vidéo » (le micro l'entend déjà).</p>
     </details>

@@ -11,7 +11,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const KEY = "rec-settings";
 const cfg = { cam: "", mic: "", quality: "720", mirror: true, delay: "3", gain: 1, song: "", songStart: 0,
               songVol: 0.8, songInRec: true, songShow: true, songMode: "noguitar",
-              metro: false, metroVol: 0.6, metroInRec: false, metroBpm: 100, metroMeter: 4, countIn: 1, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
+              metro: false, metroVol: 0.6, metroInRec: false, metroBpm: 100, metroMeter: 4, countIn: 1, latency: null, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
 const saveCfg = () => localStorage.setItem(KEY, JSON.stringify(cfg));
 
 // =========================================================== caméra & micro
@@ -40,7 +40,7 @@ function ensureSongNodes() {
   const vid = ctx.createGain(), mix = ctx.createGain(), hear = ctx.createGain(), rec = ctx.createGain();
   src.connect(vid).connect(mix);
   mix.connect(hear).connect(ctx.destination);
-  mix.connect(rec).connect(dest);
+  mix.connect(rec).connect(ensureRecDelay());           // retardé comme ta guitare (voir « décalage »)
   songNodes = { vid, mix, hear, rec };
   for (const a of Object.values(stemAud)) connectStem(a);
   applySongVol();
@@ -102,6 +102,84 @@ setInterval(() => {                                     // rattrape une éventue
     if (!a.paused && Math.abs(a.currentTime - songV.currentTime) > 0.06) a.currentTime = songV.currentTime;
 }, 1000);
 
+// ---------------------------------------------- décalage guitare / son ajouté
+// Tu joues sur ce que tu entends, qui sort du PC avec du retard, et le micro ajoute le sien : ta guitare
+// arrive donc en retard dans l'enregistrement par rapport au morceau (et aux clics) ajoutés au propre.
+// On retarde d'autant ce son ajouté. Le retard se mesure en faisant écouter des clics au micro.
+let recDelay = null;
+function ensureRecDelay() {
+  if (!recDelay) { recDelay = ctx.createDelay(2); recDelay.connect(dest); applyLatency(); }
+  return recDelay;
+}
+function estLatency() {
+  return Math.round(((ctx?.outputLatency || 0) + (ctx?.baseLatency || 0)
+    + (stream?.getAudioTracks()[0]?.getSettings().latency || 0)) * 1000);
+}
+const latencyMs = () => cfg.latency ?? estLatency();
+function applyLatency() {
+  if (recDelay) recDelay.delayTime.value = Math.min(1500, Math.max(0, latencyMs())) / 1000;
+  $("latency").value = latencyMs();
+  $("latAuto").textContent = cfg.latency == null ? "(estimé)" : "";
+}
+$("latency").onchange = e => {
+  const v = e.target.value.trim();
+  cfg.latency = v === "" ? null : Math.min(1500, Math.max(0, Math.round(+v) || 0));
+  applyLatency(); saveCfg();
+};
+// Où est le 1er clic dans le micro par rapport à la référence ? (tableaux d'échantillons alignés)
+function findLatency(ref, mic, sr) {
+  const peak = a => { let m = 0; for (const x of a) m = Math.max(m, Math.abs(x)); return m; };
+  const out = [], gap = Math.floor(sr * 0.8);
+  for (let i = 0; i < ref.length; i++) {
+    if (Math.abs(ref[i]) < 0.1) continue;
+    const noise = peak(mic.subarray(Math.max(0, i - Math.floor(sr * 0.05)), i));
+    const win = mic.subarray(i, Math.min(mic.length, i + gap)), pk = peak(win);
+    if (pk > 0.01 && pk > noise * 4) {
+      const thr = Math.max(noise * 2, pk * 0.3);
+      let k = 0; while (k < win.length && Math.abs(win[k]) < thr) k++;
+      out.push(k / sr * 1000);
+    }
+    i += gap;
+  }
+  if (out.length < 3) return null;
+  out.sort((a, b) => a - b);
+  const med = out[out.length >> 1];
+  const good = out.filter(x => Math.abs(x - med) < 15);
+  return good.length >= 3 ? { ms: Math.round(good.reduce((a, b) => a + b) / good.length), n: good.length, of: out.length } : null;
+}
+let measuring = false;
+async function measureLatency() {
+  if (measuring || rec || countdown) return;
+  if (!stream || !micSrc) return recStatus("Allume d'abord la caméra et le micro.", "err");
+  measuring = true; $("latMeasure").disabled = true;
+  recStatus("🎯 Mesure : 6 clics vont sortir des enceintes, ne joue pas pendant 6 secondes…");
+  try {
+    ensureCtx(); await ctx.resume();
+    const N = 6, step = 0.9, mg = ctx.createChannelMerger(2), ref = ctx.createGain(), sink = ctx.createGain();
+    const sp = ctx.createScriptProcessor(4096, 2, 2); sink.gain.value = 0;
+    micGain.connect(mg, 0, 0); ref.connect(mg, 0, 1);  // micro et clics, sur la même horloge que l'enregistrement
+    mg.connect(sp).connect(sink).connect(ctx.destination);
+    const A = [], B = [];
+    sp.onaudioprocess = e => { A.push(new Float32Array(e.inputBuffer.getChannelData(0))); B.push(new Float32Array(e.inputBuffer.getChannelData(1))); };
+    const t0 = ctx.currentTime + 0.6;
+    for (let k = 0; k < N; k++) {
+      const o = ctx.createOscillator(), g = ctx.createGain(), w = t0 + k * step;
+      o.type = "square"; o.frequency.value = 1500;
+      g.gain.setValueAtTime(0, w); g.gain.linearRampToValueAtTime(0.9, w + 0.001); g.gain.exponentialRampToValueAtTime(0.001, w + 0.05);
+      o.connect(g); g.connect(ctx.destination); g.connect(ref);
+      o.start(w); o.stop(w + 0.06);
+    }
+    await new Promise(r => setTimeout(r, (0.6 + N * step + 0.6) * 1000));
+    sp.onaudioprocess = null; micGain.disconnect(mg); mg.disconnect(); sp.disconnect(); sink.disconnect(); ref.disconnect();
+    const cat = L => { const n = L.reduce((a, b) => a + b.length, 0), r = new Float32Array(n); let o = 0; for (const b of L) { r.set(b, o); o += b.length; } return r; };
+    const res = findLatency(cat(B), cat(A), ctx.sampleRate);
+    if (!res) return recStatus("Je n'ai pas bien entendu les clics dans le micro. Monte le son des enceintes (ou approche le casque du micro), sans jouer, et recommence — ou règle le décalage à la main.", "err");
+    cfg.latency = res.ms; applyLatency(); saveCfg();
+    recStatus(`✅ Décalage mesuré : <b>${res.ms} ms</b> (${res.n} clics sur ${res.of}). Le morceau et les clics ajoutés à la vidéo seront retardés d'autant.`, "ok");
+  } finally { measuring = false; $("latMeasure").disabled = false; }
+}
+$("latMeasure").onclick = e => { e.currentTarget.blur(); measureLatency(); };
+
 function stopCam() {
   stream?.getTracks().forEach(t => t.stop());
   stream = null; cam.srcObject = null;
@@ -130,7 +208,7 @@ async function startCam() {
   micSrc?.disconnect();
   if (stream.getAudioTracks().length) { micSrc = ctx.createMediaStreamSource(stream); micSrc.connect(micGain); }
   $("camOff").hidden = true; $("recBtn").disabled = false;
-  recStatus("");
+  recStatus(""); applyLatency();
   await fillDevices();
   return true;
 }
@@ -219,7 +297,7 @@ function ensureMetroNodes() {
   if (metroNodes || !ctx) return;
   const bus = ctx.createGain(), rec = ctx.createGain();
   bus.connect(ctx.destination);                         // dans le casque
-  bus.connect(rec).connect(dest);                       // et, au choix, dans la vidéo
+  bus.connect(rec).connect(ensureRecDelay());           // et, au choix, dans la vidéo (retardé comme le morceau)
   metroNodes = { bus, rec };
   applyMetroVol();
 }

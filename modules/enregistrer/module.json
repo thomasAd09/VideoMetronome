@@ -2,7 +2,7 @@
  "id": "enregistrer",
  "name": "Me filmer",
  "icon": "🎥",
- "version": "1.4.1",
+ "version": "1.5.0",
  "order": 60,
  "description": "Se filmer à la webcam en jouant (seul ou sur un morceau), puis garder les bons passages : blancs enlevés automatiquement, coupes, export MP4 dans Vidéos\\Guitare.",
  "files": [

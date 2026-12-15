@@ -63,3 +63,4 @@
 .ed-prog span { display: block; height: 100%; width: 0; background: #2e8a52; transition: width .3s; }
 .ed-save .hint { flex-basis: 100%; margin: 0; }
 .ed-files { margin: 6px 0 0; padding-left: 20px; font-size: 13px; color: #c8c9d0; word-break: break-all; }
+#latency { width: 80px; }
