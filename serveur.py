@@ -15,15 +15,17 @@ Sert la page (web/), les vidéos (songs/), les modules installés (/m/<id>/…) 
   DELETE /api/modules/<id>    désinstalle
 Les modules actifs ajoutent leurs propres routes (voir modules/<id>/server.py).
 """
-import argparse, json, os, re, subprocess
+import argparse, json, os, re, sys, threading, time, urllib.request
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
+import plateforme   # en premier : prépare les dossiers et le lancement des outils selon le système
 import ajouter
 import modules
 import taches
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-WEB = os.path.join(HERE, "web")
+VERSION = "2.1.0"
+WEB = os.path.join(plateforme.APP_DIR, "web")
+_tools_job = None   # téléchargement de ffmpeg / yt-dlp / deno en cours
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".css": "text/css; charset=utf-8", ".mp4": "video/mp4", ".m4a": "audio/mp4", ".webm": "video/webm",
          ".json": "application/json", ".ico": "image/x-icon", ".svg": "image/svg+xml"}
@@ -34,8 +36,28 @@ def add_job(jid, url, bpm):
     return {"song": ajouter.add_song(url, bpm, lambda msg: taches.update(jid, message=msg))}
 
 
+def tools_job(jid):
+    def log(msg, frac=None):
+        taches.update(jid, message=msg, **({} if frac is None else {"progress": round(frac * 100)}))
+    try:
+        got = plateforme.install_tools(log=log)
+    except OSError as e:
+        raise RuntimeError(f"Téléchargement impossible : vérifie la connexion Internet. ({e})")
+    return {"installed": got, "progress": 100}
+
+
+def install_tools():
+    """Lance (une fois) le téléchargement des outils qui manquent."""
+    global _tools_job
+    job = taches.get(_tools_job) if _tools_job else None
+    if not job or job["state"] != "running":
+        _tools_job = taches.run(tools_job, done="Outils prêts !", errors=(RuntimeError,),
+                                message="Préparation des outils…")
+    return _tools_job
+
+
 class Handler(BaseHTTPRequestHandler):
-    server_version = "VideoMetronome/2.0"
+    server_version = "VideoMetronome/" + VERSION
 
     def log_message(self, fmt, *args):
         pass  # silencieux
@@ -147,7 +169,13 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/songs":
                 self.send_json(ajouter.load_songs()); return True
             if p == "/api/ping":
-                self.send_json({"ok": True}); return True
+                self.send_json({"ok": True, "app": "VideoMetronome", "version": VERSION}); return True
+            if p == "/api/tools":
+                st = plateforme.status()
+                job = taches.get(_tools_job) if _tools_job else None
+                self.send_json({**st, "job": _tools_job if job and job["state"] == "running" else None,
+                                "error": job["message"] if job and job["state"] == "error" else None})
+                return True
             m = re.match(r"^/api/job/([a-f0-9]+)$", p)
             if m:
                 job = taches.get(m.group(1))
@@ -161,6 +189,8 @@ class Handler(BaseHTTPRequestHandler):
         elif method == "POST":
             if p == "/api/add":
                 self.add_song(); return True
+            if p == "/api/tools/install":
+                self.send_json({"job": install_tools()}); return True
             m = re.match(r"^/api/modules/([a-z0-9-]+)/install$", p)
             if m:
                 self.send_json({"installed": modules.install(m.group(1))}); return True
@@ -205,15 +235,25 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json({"job": jid})
 
 
-def open_browser(url):
-    # depuis WSL : on demande à Windows d'ouvrir le navigateur par défaut
-    for cmd in (["cmd.exe", "/c", "start", "", url], ["wslview", url], ["xdg-open", url]):
-        try:
-            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             cwd="/mnt/c" if os.path.isdir("/mnt/c") else None)
-            return
-        except FileNotFoundError:
-            continue
+def already_running(port):
+    """L'application tourne-t-elle déjà sur ce port ?"""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/ping", timeout=1) as r:
+            return json.load(r).get("app") == "VideoMetronome"
+    except (OSError, ValueError):
+        return False
+
+
+def start(port):
+    """Démarre le serveur dans un fil à part ; prépare les outils qui manquent."""
+    modules.load_all()
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    st = plateforme.status()
+    if st["missing"] and st["can_install"]:
+        install_tools()
+    plateforme.update_ytdlp()
+    return srv
 
 
 def main():
@@ -221,17 +261,22 @@ def main():
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true")
     a = ap.parse_args()
-    modules.load_all()
-    srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     url = f"http://localhost:{a.port}/"
+    if already_running(a.port):
+        print(f"Vidéo + métronome tourne déjà : {url}")
+        if not a.no_browser:
+            plateforme.open_url(url)
+        return
+    srv = start(a.port)
     print(f"Vidéo + métronome : {url}")
     print("Laisse cette fenêtre ouverte (réduite). Ferme-la pour arrêter l'application.")
     if not a.no_browser:
-        open_browser(url)
+        plateforme.open_url(url)
     try:
-        srv.serve_forever()
+        while True:
+            time.sleep(3600)
     except KeyboardInterrupt:
-        pass
+        srv.shutdown()
 
 
 if __name__ == "__main__":

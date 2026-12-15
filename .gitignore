@@ -12,3 +12,9 @@ enregistrements/
 # modules installés depuis la page 🧩 Modules, et zip de l'application de base
 installed/
 dist/
+# application autonome : outils téléchargés, IA, journal, fabrication PyInstaller
+outils/
+ia/
+journal.txt
+build/
+*.spec

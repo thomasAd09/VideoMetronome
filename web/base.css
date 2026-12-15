@@ -28,7 +28,8 @@ select { background: #2a2d35; color: inherit; border: 1px solid #3a3e48; border-
 .add input[type=url] { flex: 1; min-width: 260px; background: #2a2d35; color: inherit;
        border: 1px solid #3a3e48; border-radius: 5px; padding: 6px 8px; font: inherit; }
 .add button:disabled { opacity: .5; cursor: default; }
-#addStatus { flex-basis: 100%; font-size: 13px; color: #9a9ca6; margin: 0; }
+#addStatus, #toolsBar { flex-basis: 100%; font-size: 13px; color: #9a9ca6; margin: 0; }
+#toolsBar.err { color: #ff8a8a; } #toolsBar.ok { color: #8fe3a5; }
 #addStatus.err { color: #ff8a8a; }
 #addStatus.ok { color: #8fe3a5; }
 button.danger { background: #2a2d35; color: #ff9a9a; }

@@ -11,16 +11,22 @@ montage (coupes) et export en MP4.
 
 Les prises brutes arrivent de la page enregistrer.html et attendent dans prises/
 (<id>.webm + <id>.json) jusqu'à ce qu'on les monte et les enregistre ; les vidéos finales
-vont dans le dossier Vidéos de Windows (Vidéos\\Guitare), ou enregistrements/ à défaut.
+vont dans le dossier Vidéos de l'utilisateur (Vidéos\\Guitare ; Films/Guitare sur Mac).
 """
 import array, datetime, glob, json, math, os, re, subprocess, threading, time, uuid
 from urllib.parse import unquote
 
 import ajouter, taches
+try:
+    import plateforme           # application de base 2.1 et plus (Windows, Mac, Linux)
+except ImportError:
+    plateforme = None
 
-# les données restent à la racine du projet : mettre à jour ou retirer le module ne les efface pas
-ROOT = os.path.dirname(os.path.abspath(ajouter.__file__))
+# les données restent hors du module : le mettre à jour ou le retirer ne les efface pas
+ROOT = plateforme.DATA if plateforme else os.path.dirname(os.path.abspath(ajouter.__file__))
 TAKES_DIR = os.path.join(ROOT, "prises")
+def ffmpeg_bin():          # cherché à chaque fois : au 1er lancement, il est téléchargé après le démarrage
+    return plateforme.cmd("ffmpeg") if plateforme else "ffmpeg"
 PEAKS_PER_S = 20
 _lock = threading.Lock()
 
@@ -34,6 +40,8 @@ def out_dir():
     env = os.environ.get("VM_RECORDINGS")
     if env:
         return env
+    if plateforme:
+        return os.path.join(plateforme.videos_dir(), "Guitare")
     m = re.match(r"^(/mnt/[a-z]/Users/[^/]+)/", ROOT + "/")
     if m and os.path.isdir(os.path.join(m.group(1), "Videos")):
         return os.path.join(m.group(1), "Videos", "Guitare")
@@ -41,6 +49,8 @@ def out_dir():
 
 
 def windows_path(p):
+    if plateforme:
+        return plateforme.display_path(p)
     m = re.match(r"^/mnt/([a-z])(/.*)?$", p)
     return (m.group(1).upper() + ":" + (m.group(2) or "\\").replace("/", "\\")) if m else p
 
@@ -48,6 +58,9 @@ def windows_path(p):
 def open_folder():
     d = out_dir()
     os.makedirs(d, exist_ok=True)
+    if plateforme:
+        plateforme.open_folder(d)
+        return True
     for cmd in (["explorer.exe", windows_path(d)], ["xdg-open", d]):
         try:
             subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -99,19 +112,28 @@ def delete_take(tid):
 
 
 def probe_duration(path):
-    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                        "-of", "default=nw=1:nk=1", path], capture_output=True, text=True)
-    try:
-        return float(r.stdout.strip())
-    except ValueError:
+    """Durée de la vidéo, lue par ffmpeg (pas besoin de ffprobe)."""
+    r = _ffmpeg(["-v", "info", "-i", path, "-map", "0", "-c", "copy", "-f", "null", "-"], text=True, errors="replace")
+    t = re.findall(r"time=(\d+):(\d+):(\d+(?:\.\d+)?)", r.stderr)           # durée réellement lue
+    if not t:
+        t = re.findall(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", r.stderr)
+    if not t:
         raise TakeError("Vidéo illisible (enregistrement vide ou interrompu ?)")
+    h, m, sec = t[-1]
+    return int(h) * 3600 + int(m) * 60 + float(sec)
+
+
+def _ffmpeg(args, **kw):
+    try:
+        return subprocess.run([ffmpeg_bin(), *args], capture_output=True, **kw)
+    except OSError:
+        raise TakeError("ffmpeg est introuvable : relance l'application pour qu'elle le télécharge.")
 
 
 def peaks(path):
     """Niveau sonore, 20 valeurs par seconde, de 0 (silence, ≤ -60 dB) à 100 (0 dB)."""
     sr = 4000
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vn", "-ac", "1", "-ar", str(sr),
-                          "-f", "s16le", "-"], capture_output=True).stdout
+    raw = _ffmpeg(["-v", "error", "-i", path, "-vn", "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"]).stdout
     s = array.array("h"); s.frombytes(raw[: len(raw) // 2 * 2])
     hop, out = sr // PEAKS_PER_S, []
     for i in range(0, len(s), hop):
@@ -141,8 +163,8 @@ def save_upload(rfile, length, ctype, meta):
         os.remove(raw)
         raise TakeError("Envoi interrompu")
     final = os.path.join(TAKES_DIR, f"{tid}.{ext}")
-    r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-fflags", "+genpts", "-i", raw, "-c", "copy"]
-                       + (["-movflags", "+faststart"] if ext == "mp4" else []) + [final], capture_output=True)
+    r = _ffmpeg(["-v", "error", "-y", "-fflags", "+genpts", "-i", raw, "-c", "copy"]
+                + (["-movflags", "+faststart"] if ext == "mp4" else []) + [final])
     if r.returncode:            # on garde l'original tel quel plutôt que de perdre la prise
         os.replace(raw, final)
     else:
@@ -208,11 +230,14 @@ def _filter(segs):
 
 
 def _encode(src, segs, dst, on_time):
-    cmd = ["ffmpeg", "-v", "error", "-y", "-i", src, "-filter_complex", _filter(segs),
+    cmd = [ffmpeg_bin(), "-v", "error", "-y", "-i", src, "-filter_complex", _filter(segs),
            "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
            "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-b:a", "192k",
            "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", dst + ".part.mp4"]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
+    try:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
+    except OSError:
+        raise TakeError("ffmpeg est introuvable : relance l'application pour qu'elle le télécharge.")
     for line in p.stdout:
         m = re.match(r"out_time_us=(\d+)", line)
         if m:
