@@ -64,3 +64,5 @@
 .ed-save .hint { flex-basis: 100%; margin: 0; }
 .ed-files { margin: 6px 0 0; padding-left: 20px; font-size: 13px; color: #c8c9d0; word-break: break-all; }
 #latency { width: 80px; }
+#recBadge.paused .dot { animation: none; background: #c9a24a; }
+#recBadge.paused::after { content: "en pause"; font-size: 13px; color: #c9a24a; }
