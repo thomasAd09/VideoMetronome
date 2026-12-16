@@ -306,6 +306,7 @@ Un module est un dossier `modules/<id>/` avec un `module.json` et ses fichiers :
 | `lancer.sh` | démarre le serveur s'il ne tourne pas et ouvre la page (utilisé par le raccourci) |
 | `creer-raccourci.sh` | crée le raccourci sur le bureau Windows |
 | `faire-base.sh` | fabrique le zip de l'application de base |
+| `AGENTS.md`, `CLAUDE.md`, `SKILLS.md`, `.claude/skills/` | consignes et procédures pour les assistants de code (Claude Code, Codex…) |
 | `web/index.html` | page Morceaux : lecteur + métronome |
 | `web/modules.html`, `web/modules.js` | page 🧩 Modules |
 | `web/vm.js` | commun à toutes les pages : menu, chargement des modules |
