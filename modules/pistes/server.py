@@ -146,7 +146,14 @@ def separate(jid, vid, src):
                 raise RuntimeError(f"La séparation a échoué : {msg}")
         finally:
             gpu_lock.release()
-        return {"song": ajouter.set_song_field(vid, "stems", stems)}
+        song = ajouter.set_song_field(vid, "stems", stems)
+        if hasattr(ajouter, "reanalyse"):    # base 2.2+ : les temps sont recalés sur la batterie séparée
+            taches.update(jid, message="Recalage des temps sur la batterie…")
+            try:
+                song = ajouter.reanalyse(vid, lambda m: None)
+            except Exception:
+                pass
+        return {"song": song}
     except Exception:
         remove_stems(vid)
         raise

@@ -286,11 +286,18 @@ $("songShow").onchange = e => { cfg.songShow = e.target.checked; $("songPip").hi
 // =========================================================== métronome (au choix)
 // Avec un morceau : calé sur sa grille, avec le calage fait dans la page Morceaux (même navigateur).
 // Sans morceau : tempo libre, le 1er temps tombe au début de l'enregistrement.
+let grid = null;          // grille du morceau choisi (refaite quand on change de morceau ou de réglages)
+window.addEventListener("storage", () => { grid = null; });   // calage changé dans la page Morceaux
 let songTimer = null, metroNodes = null, mSched = new Set(), mLast = 0, freeT0 = null, freeCount = 0;
 const mPending = new Set();
+// grille des temps du morceau : celle de la page Morceaux (base 2.2+ : suit chaque temps), sinon tempo fixe
 function songGrid(s) {
-  return { bpm: s.bpm, offset: s.offset || 0, meter: 4, accent: 0,
-           ...JSON.parse(localStorage.getItem("metronome-video-song-" + s.id) || "{}") };
+  if (window.VMGrille) return VMGrille.make(s);
+  const c = { bpm: s.bpm, offset: s.offset || 0, meter: 4, accent: 0,
+              ...JSON.parse(localStorage.getItem("metronome-video-song-" + s.id) || "{}") };
+  const per = 60 / c.bpm, off = c.offset / 1000;
+  return { meter: c.meter, accent: c.accent, beatTime: i => off + i * per, beatIndexAt: t => (t - off) / per,
+           bpmAt: () => c.bpm, isAccent: i => ((i - c.accent) % c.meter + c.meter) % c.meter === 0 };
 }
 function ensureMetroNodes() {
   if (metroNodes || !ctx) return;
@@ -306,6 +313,7 @@ function applyMetroVol() {
   metroNodes.rec.gain.value = cfg.metroInRec ? 1 : 0;
 }
 function mReset() {
+  grid = null;                                          // relue au prochain clic (réglages ou morceau changés)
   mSched.clear();
   for (const o of mPending) { try { o.stop(); } catch {} }
   mPending.clear();
@@ -331,13 +339,13 @@ function metroTick() {
     if (t < mLast - 0.05 || t > mLast + 1) mReset();     // saut dans le morceau
     mLast = t;
     if (songV.paused || songV.seeking) return;
-    const g = songGrid(s), per = 60 / g.bpm, off = g.offset / 1000, rate = songV.playbackRate || 1;
-    const last = Math.floor((t + M_AHEAD * rate - off) / per);
-    for (let i = Math.ceil((t - off) / per); i <= last; i++) {
-      const bt = off + i * per;
+    const g = grid || (grid = songGrid(s)), rate = songV.playbackRate || 1;
+    const last = Math.floor(g.beatIndexAt(t + M_AHEAD * rate));
+    for (let i = Math.ceil(g.beatIndexAt(t)); i <= last; i++) {
+      const bt = g.beatTime(i);
       if (bt < 0 || mSched.has(i)) continue;
       mSched.add(i);
-      mClick(ctx.currentTime + (bt - t) / rate, ((i - g.accent) % g.meter + g.meter) % g.meter === 0);
+      mClick(ctx.currentTime + (bt - t) / rate, g.isAccent(i));
     }
   } else if (rec && !paused && freeT0 != null) {         // tempo libre : décompte (freeCount temps) puis métronome
     ensureMetroNodes();
@@ -371,12 +379,12 @@ function startPlaying(pos) {
   const s = curSong(), T0 = ctx.currentTime + 0.1;
   if (s) {
     playPos = pos; songV.pause(); songV.currentTime = pos;
-    const g = songGrid(s), per = 60 / g.bpm, off = g.offset / 1000, n = cfg.countIn * g.meter;
+    const g = grid = songGrid(s), n = cfg.countIn * g.meter;
     if (!n) { songV.play().catch(() => {}); return; }
-    const i0 = Math.ceil((pos - off) / per - 1e-6);              // 1er temps du morceau joué
-    const firstBt = off + (i0 - n) * per;                         // 1er clic du décompte (temps du morceau)
+    const i0 = Math.ceil(g.beatIndexAt(pos) - 1e-6);             // 1er temps du morceau joué
+    const firstBt = g.beatTime(i0 - n);                           // 1er clic du décompte (temps du morceau)
     for (let i = i0 - n; i < i0; i++) {
-      const at = T0 + (off + i * per - firstBt), k = ((i - g.accent) % g.meter + g.meter) % g.meter;
+      const at = T0 + (g.beatTime(i) - firstBt), k = ((i - g.accent) % g.meter + g.meter) % g.meter;
       mClick(at, k === 0); showBeat(k + 1, at);
     }
     countMsg();
@@ -394,7 +402,10 @@ function metroUI() {
   const s = curSong();
   $("metroOpts").hidden = !(cfg.metro || cfg.countIn > 0);
   $("metroFree").hidden = !!s || !(cfg.metro || cfg.countIn > 0);
-  if (s) { const g = songGrid(s); $("metroSong").textContent = `calé sur le morceau : ${Math.round(g.bpm * 100) / 100} BPM, ${g.meter} temps (réglages de la page Morceaux)`; }
+  if (s) {
+    const g = grid = songGrid(s), follow = g.mode === "suivi";
+    $("metroSong").textContent = `calé sur le morceau : ${follow ? "suit chaque temps, ~" : ""}${Math.round(g.bpmAt(cfg.songStart || 0))} BPM, ${g.meter} temps (réglages de la page Morceaux)`;
+  }
   else $("metroSong").textContent = "";
 }
 $("metroOn").onchange = e => { cfg.metro = e.target.checked; mReset(); metroUI(); saveCfg(); };

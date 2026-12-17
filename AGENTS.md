@@ -18,9 +18,9 @@ Un serveur Python local sert une page web ouverte dans le navigateur. Tout reste
 
 | Partie | Fichiers | Rôle |
 |---|---|---|
-| Cœur (base) | `serveur.py`, `ajouter.py`, `modules.py`, `taches.py`, `plateforme.py` | serveur HTTP, ajout et analyse des morceaux, gestion des modules, tâches longues, dépendances au système |
+| Cœur (base) | `serveur.py`, `ajouter.py`, `rythme.py`, `modules.py`, `taches.py`, `plateforme.py` | serveur HTTP, ajout des morceaux, suivi des temps, gestion des modules, tâches longues, dépendances au système |
 | App autonome | `app.py`, `.github/workflows/application.yml`, `outils-build/essai.py` | exécutable Windows / .app Mac (PyInstaller), fabriqué et essayé par GitHub Actions |
-| Pages | `web/index.html` (Morceaux), `web/modules.html`, `web/vm.js`, `web/base.css` | interface ; `vm.js` est commun à toutes les pages |
+| Pages | `web/index.html` (Morceaux), `web/modules.html`, `web/vm.js`, `web/grille.js`, `web/base.css` | interface ; `vm.js` est commun à toutes les pages ; `grille.js` = grille des temps (à utiliser pour tout ce qui se cale sur le morceau) |
 | Modules | `modules/<id>/` + `module.json` | fonctions en plus, installées depuis la page 🧩 Modules |
 
 Modules actuels : `pistes` (IA Demucs), `boucle`, `tonalite`, `jam` (requiert `tonalite`), `outils`
@@ -49,7 +49,7 @@ section « Créer ou modifier un module », et en tête de `modules.py`.
 ```bash
 python3 serveur.py --port 8765 --no-browser     # lancer depuis le code
 python3 modules/catalogue.py                    # refaire modules/catalog.json après un changement de module
-python3 -m py_compile serveur.py ajouter.py modules.py taches.py plateforme.py app.py
+python3 -m py_compile serveur.py ajouter.py rythme.py modules.py taches.py plateforme.py app.py
 bash faire-base.sh                              # dist/VideoMetronome-base.zip (base sans modules)
 ```
 

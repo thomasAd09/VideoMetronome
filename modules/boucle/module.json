@@ -2,7 +2,7 @@
  "id": "boucle",
  "name": "Boucle A–B & ralenti",
  "icon": "🔁",
- "version": "1.0.0",
+ "version": "1.1.0",
  "order": 20,
  "description": "Boucle calée sur les mesures, boucles enregistrées par morceau, vitesse de 25 à 150 % sans changer la hauteur, accélération progressive. Touches A, B, L, - et +.",
  "files": [

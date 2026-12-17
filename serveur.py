@@ -23,7 +23,7 @@ import ajouter
 import modules
 import taches
 
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 WEB = os.path.join(plateforme.APP_DIR, "web")
 _tools_job = None   # téléchargement de ffmpeg / yt-dlp / deno en cours
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
@@ -189,6 +189,11 @@ class Handler(BaseHTTPRequestHandler):
         elif method == "POST":
             if p == "/api/add":
                 self.add_song(); return True
+            m = re.match(r"^/api/songs/([A-Za-z0-9_-]+)/rythme$", p)
+            if m:
+                jid = taches.run(lambda jid, vid: {"song": ajouter.reanalyse(vid, lambda msg: taches.update(jid, message=msg))},
+                                 m.group(1), done="Temps recalés !", errors=(ajouter.AddError,))
+                self.send_json({"job": jid}); return True
             if p == "/api/tools/install":
                 self.send_json({"job": install_tools()}); return True
             m = re.match(r"^/api/modules/([a-z0-9-]+)/install$", p)
@@ -253,6 +258,13 @@ def start(port):
     if st["missing"] and st["can_install"]:
         install_tools()
     plateforme.update_ytdlp()
+    # morceaux ajoutés avant le suivi des temps : analysés une fois (dès que ffmpeg est là)
+    def upgrade():
+        for _ in range(600):
+            if plateforme.tool("ffmpeg"):
+                return ajouter.upgrade_all(lambda m: print("Suivi des temps :", m))
+            time.sleep(2)
+    threading.Thread(target=upgrade, daemon=True).start()
     return srv
 
 

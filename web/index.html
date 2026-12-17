@@ -5,6 +5,7 @@
 <title>Vidéo + métronome</title>
 <link rel="stylesheet" href="/base.css">
 <script src="/vm.js"></script>
+<script src="/grille.js"></script>
 </head>
 <body>
 <main>
@@ -47,6 +48,11 @@
   </div>
   <div class="bar sync">
     <b>Caler le métronome sur la musique</b>
+    <label title="Suivi : un clic sur chaque temps repéré dans le morceau, il suit le groupe quand il accélère ou ralentit. Tempo fixe : un BPM constant (morceaux joués au clic).">
+      <select id="gridMode">
+        <option value="suivi">Suivre chaque temps (auto)</option>
+        <option value="fixe">Tempo fixe</option>
+      </select></label>
     <button id="tapSync" title="Pendant la lecture, tape sur chaque temps (touche T), en commençant sur un « 1 »">Taper les temps (T)</button>
     <span id="tapStatus" class="hint"></span>
     <span class="sep"></span>
@@ -58,14 +64,19 @@
       <button class="small" id="halfBeat" title="Si les clics tombent pile entre les temps (sur les « et »)">½ temps</button>
     </span>
     <button class="small" id="shift" title="Les clics sont sur les temps mais l'accent (clic aigu) n'est pas sur le « 1 » : il passe au temps suivant">Accent → temps suivant</button>
+    <button class="small" id="undoFix" hidden title="Retire les corrections faites en tapant ou avec ½ temps">Annuler les corrections</button>
+    <button class="small" id="reanalyse" title="Refaire l'analyse des temps du morceau (sur la batterie séparée par l'IA si elle existe)">Refaire l'analyse</button>
   </div>
   <details class="help">
     <summary>Le clic ne tombe pas avec la musique ?</summary>
     <ol>
+      <li>Par défaut, le métronome <b>suit chaque temps</b> repéré dans le morceau : il accélère et ralentit avec le groupe.
+        Si le morceau a ses pistes séparées par l'IA, l'analyse se fait sur la batterie seule, c'est encore plus sûr.</li>
       <li><b>Le plus simple :</b> lance la vidéo et appuie sur <kbd>T</kbd> en rythme sur 4 à 8 temps,
         <b>en commençant sur un « 1 »</b> (le début d'une mesure, souvent là où tombe la grosse caisse ou un changement d'accord).
-        Le métronome se cale sur tes appuis : le moment des clics <i>et</i> la place de l'accent.</li>
-      <li><b>Les clics tombent entre les temps</b> (sur les « et ») : clique sur <b>½ temps</b>.
+        Le métronome se cale sur tes appuis : le moment des clics <i>et</i> la place de l'accent.
+        En mode suivi, la correction vaut <b>à partir de l'endroit où tu as tapé</b> : si un seul passage est décalé, tape juste là.</li>
+      <li><b>Les clics tombent entre les temps</b> (sur les « et ») : clique sur <b>½ temps</b> (en mode suivi : à partir du moment de la vidéo).
         S'ils sont juste un peu en avance ou en retard, ajuste avec <b>−10 / +10 ms</b>.</li>
       <li><b>Les clics sont bien sur les temps, mais le clic aigu (l'accent) n'est pas sur le « 1 »</b> :
         clique sur <b>Accent → temps suivant</b> jusqu'à ce qu'il le soit. Ce bouton ne déplace pas les clics dans le temps,
@@ -90,32 +101,28 @@ let SONGS = [];
 const $ = id => document.getElementById(id);
 const v = $("v");
 
-// global settings (volume, on/off) + per-song settings (bpm, offset, meter, accent)
-const GKEY = "metronome-video-global", SKEY = id => "metronome-video-song-" + id;
+// global settings (volume, on/off) + per-song settings (grille : voir grille.js)
+const GKEY = "metronome-video-global", SKEY = VMGrille.KEY;
+const GRID_KEYS = ["mode", "bpm", "offset", "meter", "accent", "shift", "mult", "par", "fixes", "accentS"];
 const global = { vol: 0.6, on: true, countIn: 0, ...JSON.parse(localStorage.getItem(GKEY) || "{}") };
-let song = null, DEFAULTS = null, cfg = null;
+let song = null, DEFAULTS = null, cfg = null, G = null;   // G : grille des temps (grille.js)
+window.vmGrid = () => G;                                  // pour les modules (Boucle…)
 
 function save() {
   Object.assign(global, { vol: cfg.vol, on: cfg.on, countIn: cfg.countIn });
   localStorage.setItem(GKEY, JSON.stringify(global));
-  const { bpm, offset, meter, accent } = cfg;
-  localStorage.setItem(SKEY(song.id), JSON.stringify({ bpm, offset, meter, accent }));
+  localStorage.setItem(SKEY(song.id), JSON.stringify(Object.fromEntries(GRID_KEYS.map(k => [k, cfg[k]]))));
 }
 
 function loadSong(id) {
   song = SONGS.find(s => s.id === id) || SONGS[SONGS.length - 1];
   if (!song) return;
-  DEFAULTS = { bpm: song.bpm, offset: song.offset, meter: 4, accent: 0, vol: 0.6, on: true, countIn: 0 };
-  cfg = { ...DEFAULTS, ...global, ...JSON.parse(localStorage.getItem(SKEY(song.id)) || "{}") };
+  DEFAULTS = { ...VMGrille.defaults(song), vol: 0.6, on: true, countIn: 0 };
+  cfg = { ...DEFAULTS, ...global, ...VMGrille.settings(song) };
   $("song").value = song.id;
   history.replaceState(null, "", "#" + song.id);
   v.src = song.file;
   scheduled.clear(); cancelCountIn(); taps.length = 0; $("tapStatus").textContent = "";
-  const fmt = s => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
-  $("notes").textContent = (song.notes || []).length
-    ? "⚠ Passages hors grille (le clic peut y sembler décalé) : " +
-      song.notes.map(n => `${fmt(n.from)}–${fmt(n.to)} (${n.shift_ms > 0 ? "+" : ""}${n.shift_ms} ms)`).join(", ")
-    : "";
   render();
   panelsLoad(song);
 }
@@ -136,9 +143,28 @@ function ensureCtx() {
   if (ctx.state === "suspended") ctx.resume();
 }
 
-function beatIndexAt(t) { return (t - cfg.offset / 1000) * cfg.bpm / 60; }
-function beatTime(i)    { return cfg.offset / 1000 + i * 60 / cfg.bpm; }
-function isAccent(i)    { return ((i - cfg.accent) % cfg.meter + cfg.meter) % cfg.meter === 0; }
+function beatIndexAt(t) { return G.beatIndexAt(t); }
+function beatTime(i)    { return G.beatTime(i); }
+function isAccent(i)    { return G.isAccent(i); }
+
+// texte sous la vidéo : comment le métronome est calé, et si le tempo bouge
+function describe() {
+  const fmt = s => Math.floor(s / 60) + ":" + String(Math.round(s) % 60).padStart(2, "0");
+  if (!song.beats) return "Ancienne analyse (tempo fixe) : clique sur « Refaire l'analyse » pour que le métronome suive chaque temps.";
+  if (cfg.mode === "fixe") return "Tempo fixe : le métronome ne suit pas les variations du groupe.";
+  const t = (song.tempos || []).map(x => x[1]);
+  const lo = Math.min(...t), hi = Math.max(...t);
+  const src = song.rythme === "batterie" ? "sur la batterie séparée par l'IA" : "sur le morceau";
+  let txt = `Le métronome suit chaque temps (repérés ${src})`;
+  if (t.length && hi - lo >= 3) {
+    // grands changements de tempo : on les montre
+    const parts = [];
+    for (const [at, b] of song.tempos) if (!parts.length || Math.abs(b - parts.at(-1)[1]) >= 4) parts.push([at, b]);
+    txt += " · tempo qui varie : " + parts.slice(0, 6).map(([at, b]) => `${Math.round(b)} BPM à ${fmt(at)}`).join(", ");
+  } else if (t.length) txt += ` · tempo stable, ~${Math.round(song.bpm)} BPM`;
+  if (G.fixes) txt += ` · ${G.fixes} correction${G.fixes > 1 ? "s" : ""} à la main`;
+  return txt + ".";
+}
 
 function click(when, accent) {
   const o = ctx.createOscillator(), g = ctx.createGain();
@@ -191,7 +217,15 @@ function flash(i) {
 }
 
 function render() {
-  $("bpm").value = cfg.bpm; $("offset").value = cfg.offset; $("meter").value = cfg.meter;
+  G = VMGrille.make(song, cfg);
+  const suivi = G.mode === "suivi";
+  $("gridMode").value = cfg.mode; $("gridMode").disabled = !song.beats;
+  $("bpm").value = suivi ? Math.round(G.bpmAt(v.currentTime) * 10) / 10 : cfg.bpm;
+  $("bpm").readOnly = suivi;
+  $("bpm").title = suivi ? "Tempo à cet endroit du morceau (il suit le groupe). Pour le régler à la main : « Tempo fixe »." : "";
+  $("offset").value = suivi ? cfg.shift : cfg.offset; $("meter").value = cfg.meter;
+  $("undoFix").hidden = !(suivi && cfg.fixes?.length);
+  $("notes").textContent = describe();
   $("vol").value = cfg.vol;
   $("countIn").value = String(cfg.countIn || 0);
   $("toggle").textContent = "Métronome : " + (cfg.on ? "ON" : "OFF");
@@ -199,22 +233,68 @@ function render() {
   buildDots();
 }
 function update(k, val) { cfg[k] = val; resetClicks(); save(); render(); }
+const suivi = () => G?.mode === "suivi";
+// le tempo affiché suit la lecture en mode suivi
+v.addEventListener("timeupdate", () => { if (suivi() && document.activeElement !== $("bpm")) $("bpm").value = Math.round(G.bpmAt(v.currentTime) * 10) / 10; });
 
-$("bpm").onchange    = e => update("bpm", parseFloat(e.target.value) || DEFAULTS.bpm);
-$("offset").onchange = e => update("offset", parseFloat(e.target.value) || 0);
+$("bpm").onchange    = e => { if (!suivi()) update("bpm", parseFloat(e.target.value) || DEFAULTS.bpm); };
+$("offset").onchange = e => update(suivi() ? "shift" : "offset", parseFloat(e.target.value) || 0);
+$("gridMode").onchange = e => {
+  if (e.target.value === "fixe" && cfg.mode === "suivi") {      // on part du tempo et du calage actuels
+    const t = v.currentTime, i = Math.round(G.beatIndexAt(t)), per = G.period(t);
+    cfg.bpm = Math.round(6000 / per) / 100;
+    const t0 = G.beatTime(i);
+    cfg.offset = Math.round(((t0 % per) + per) % per * 1000);
+    cfg.accent = (((Math.round((t0 - cfg.offset / 1000) / per) - (i - G.accent)) % cfg.meter) + cfg.meter) % cfg.meter;
+  }
+  update("mode", e.target.value); e.target.blur();
+};
+$("undoFix").onclick = () => update("fixes", []);
+$("reanalyse").onclick = async e => {
+  const b = e.currentTarget; b.disabled = true; v.pause();
+  const st = $("tapStatus");
+  try {
+    const r = await (await fetch(`/api/songs/${song.id}/rythme`, { method: "POST" })).json();
+    while (true) {
+      await new Promise(res => setTimeout(res, 600));
+      const j = await (await fetch("/api/job/" + r.job)).json();
+      if (j.state === "running") { st.textContent = j.message; continue; }
+      if (j.state === "error") throw new Error(j.message);
+      st.textContent = "Analyse refaite.";
+      localStorage.removeItem(SKEY(song.id));              // nouveaux temps : on repart de zéro
+      await refreshSongs(song.id); break;
+    }
+  } catch (err) { st.textContent = "⚠ " + err.message; }
+  finally { b.disabled = false; }
+};
 $("meter").onchange  = e => update("meter", Math.max(1, parseInt(e.target.value) || 4));
 $("vol").oninput     = e => { cfg.vol = parseFloat(e.target.value); save(); };
-$("shift").onclick   = () => update("accent", (cfg.accent + 1) % cfg.meter);
+$("shift").onclick   = () => suivi() ? update("accentS", (G.accent + 1) % cfg.meter) : update("accent", (cfg.accent + 1) % cfg.meter);
 $("toggle").onclick  = () => { ensureCtx(); update("on", !cfg.on); };
 $("reset").onclick   = () => { cfg = { ...DEFAULTS, vol: cfg.vol, on: cfg.on, countIn: cfg.countIn }; resetClicks(); save(); render(); };
 $("countIn").onchange = e => { cfg.countIn = +e.target.value; save(); e.target.blur(); };
-$("halfBeat").onclick = () => update("offset", Math.round((cfg.offset + 30000 / cfg.bpm) % (60000 / cfg.bpm)));
+$("halfBeat").onclick = () => {
+  if (!suivi()) return update("offset", Math.round((cfg.offset + 30000 / cfg.bpm) % (60000 / cfg.bpm)));
+  // à partir d'ici (ou depuis le début si on est au début)
+  const at = v.currentTime < 3 ? -1e9 : v.currentTime - 0.3;
+  update("fixes", [...(cfg.fixes || []), { at, d: 0.5 }]);
+  $("tapStatus").textContent = at < 0 ? "Clics décalés d'un demi-temps sur tout le morceau." : "Clics décalés d'un demi-temps à partir d'ici.";
+};
 $("tapSync").onclick = e => { tapBeat(); e.currentTarget.blur(); };
 document.querySelectorAll("[data-nudge]").forEach(b =>
-  b.onclick = () => update("offset", cfg.offset + parseFloat(b.dataset.nudge)));
+  b.onclick = () => suivi() ? update("shift", (cfg.shift || 0) + parseFloat(b.dataset.nudge))
+                            : update("offset", cfg.offset + parseFloat(b.dataset.nudge)));
 
-$("half").onclick    = () => update("bpm", Math.round(cfg.bpm * 50) / 100);
-$("double").onclick  = () => update("bpm", Math.round(cfg.bpm * 200) / 100);
+// ÷2 / ×2 : en mode suivi, un clic tous les deux temps / un clic de plus entre deux temps
+$("half").onclick    = () => {
+  if (!suivi()) return update("bpm", Math.round(cfg.bpm * 50) / 100);
+  if (cfg.mult === 0.5 && cfg.par === 0) return update("par", 1);   // 2e appui : l'autre moitié des temps
+  cfg.par = 0; cfg.fixes = []; cfg.accentS = null; update("mult", cfg.mult === 2 ? 1 : 0.5);
+};
+$("double").onclick  = () => {
+  if (!suivi()) return update("bpm", Math.round(cfg.bpm * 200) / 100);
+  cfg.par = 0; cfg.fixes = []; cfg.accentS = null; update("mult", cfg.mult === 0.5 ? 1 : 2);
+};
 $("song").onchange   = e => { v.pause(); loadSong(e.target.value); e.target.blur(); };
 v.addEventListener("play", () => {
   ensureCtx();
@@ -259,9 +339,9 @@ async function startCountIn() {
     if (countIn !== me) return;
   }
   resetClicks();
-  const rate = v.playbackRate, per = 60 / cfg.bpm / rate;          // secondes réelles par temps
-  const t0 = v.currentTime;
+  const rate = v.playbackRate, t0 = v.currentTime;
   const next = Math.ceil(beatIndexAt(t0) - 1e-3);                  // prochain temps de la vidéo
+  const per = (beatTime(next) - beatTime(next - 1)) / rate;        // secondes réelles par temps (tempo local)
   const lead = (beatTime(next) - t0) / rate;                        // vidéo → ce temps (secondes réelles)
   const n = cfg.countIn, T0 = ctx.currentTime + 0.12;
   for (let k = 0; k < n; k++) {
@@ -290,18 +370,48 @@ function tapBeat(at = v.currentTime) {
   if (!cfg) return;
   const st = $("tapStatus");
   if (v.paused) { st.textContent = "Lance la vidéo, puis tape sur les temps."; return; }
-  const per = 60 / cfg.bpm;
+  const per = suivi() ? G.period(at) : 60 / cfg.bpm;
   if (taps.length && (at - taps.at(-1) > 2.5 * per || at < taps.at(-1))) taps.length = 0;   // nouvelle série
   taps.push(at);
   clearTimeout(tapIdle);
   tapIdle = setTimeout(() => { taps.length = 0; }, 3000);
   if (taps.length < 4) { st.textContent = `Continue… ${taps.length}/4 (commence sur un « 1 »)`; return; }
+  if (suivi()) return tapFix(st);
   const r = calibrateFromTaps(taps, cfg.bpm, cfg.meter);
   cfg.offset = r.offset; cfg.accent = r.accent; resetClicks(); save(); render();
   st.textContent = `Calé sur ${taps.length} appuis : décalage ${r.offset} ms, « 1 » placé sur ton 1er appui` +
     (r.spread > 60 ? ` · appuis irréguliers (±${r.spread} ms), continue un peu` : ` · précision ±${r.spread} ms`) +
     (Math.abs(r.tappedBpm / cfg.bpm - 2) < 0.15 ? " · tu tapes 2× plus vite que le BPM : essaie ×2"
      : Math.abs(r.tappedBpm / cfg.bpm - 0.5) < 0.08 ? " · tu tapes 2× moins vite que le BPM : essaie ÷2" : "");
+}
+// Mode suivi : les appuis corrigent la grille À PARTIR DU PREMIER APPUI (un passage décalé
+// n'abîme pas le reste du morceau). On mesure où tombent les appuis entre deux temps repérés.
+let tapSeries = null;                      // la série en cours remplace sa propre correction
+function tapFix(st) {
+  if (!tapSeries || tapSeries.start !== taps[0]) {
+    tapSeries = { start: taps[0], fixes: [...(cfg.fixes || [])] };   // corrections d'avant cette série
+  }
+  const g = VMGrille.make(song, { ...cfg, fixes: tapSeries.fixes });
+  let cs = 0, sn = 0;
+  for (const t of taps) { const a = 2 * Math.PI * g.beatIndexAt(t); cs += Math.cos(a); sn += Math.sin(a); }
+  const R = Math.hypot(cs, sn) / taps.length;
+  const d = Math.atan2(sn, cs) / (2 * Math.PI);                       // en fraction de temps, ]-0,5 ; 0,5]
+  const per = g.period(taps[0]);
+  const fixes = [...tapSeries.fixes];
+  if (Math.abs(d) * per > 0.015) fixes.push({ at: taps[0] - per / 2, d });
+  // le 1er appui devient le « 1 »
+  const g2 = VMGrille.make(song, { ...cfg, fixes });
+  const idx = Math.round(g2.beatIndexAt(taps[0]));
+  cfg.fixes = fixes; cfg.accentS = ((idx % cfg.meter) + cfg.meter) % cfg.meter;
+  resetClicks(); save(); render();
+  const spread = Math.round(Math.sqrt(Math.max(0, -2 * Math.log(Math.max(R, 1e-6)))) * per / (2 * Math.PI) * 1000);
+  const tapped = 60 * (taps.length - 1) / (taps.at(-1) - taps[0]), here = 60 / per;
+  st.textContent = (Math.abs(d) * per > 0.015
+      ? `Calé sur ${taps.length} appuis à partir d'ici (clics ${d > 0 ? "retardés" : "avancés"} de ${Math.round(Math.abs(d) * per * 1000)} ms)`
+      : `Les clics tombaient déjà sur tes appuis`) + ", « 1 » placé sur ton 1er appui" +
+    (spread > 60 ? ` · appuis irréguliers (±${spread} ms), continue un peu` : ` · précision ±${spread} ms`) +
+    (Math.abs(tapped / here - 2) < 0.15 ? " · tu tapes 2× plus vite que les clics : essaie ×2"
+     : Math.abs(tapped / here - 0.5) < 0.08 ? " · tu tapes 2× moins vite que les clics : essaie ÷2" : "");
 }
 function calibrateFromTaps(times, bpm, meter) {
   const per = 60 / bpm;

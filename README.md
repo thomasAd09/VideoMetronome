@@ -44,21 +44,26 @@ Sous **licence [MIT](LICENSE)** : libre à chacun de l'utiliser, le modifier et 
 ### 🎬 Morceaux : lecteur vidéo + métronome
 - **Ajouter un morceau depuis la page** : colle un lien YouTube, la vidéo (720p max) est téléchargée avec
   `yt-dlp`, progression affichée. Ou en ligne de commande : `python3 ajouter.py "<lien>" [--bpm 120]`.
-- **Détection automatique du tempo (BPM) et du premier temps**, sans aucune bibliothèque : enveloppe
-  d'attaques, autocorrélation avec une préférence pour les tempos courants (évite le double ou la moitié),
-  affinage au 1/50ᵉ de BPM, recherche de la phase. Si la détection se trompe, on peut donner un BPM approximatif.
-- **Passages hors grille signalés** (intro libre, changement de tempo…) avec leurs minutes.
+- **Le métronome suit chaque temps du morceau** : un vrai groupe accélère, ralentit, change de tempo ;
+  l'analyse repère l'instant de chaque temps (sans aucune bibliothèque, en 2 à 4 s), et le clic tombe dessus
+  au lieu de suivre une grille fixe. La page montre le tempo à l'endroit joué et ses grands changements.
+  Avec le module Pistes, l'analyse se refait toute seule **sur la batterie séparée par l'IA** : presque parfait.
+  Un mode **tempo fixe** reste disponible (morceaux joués au clic). Si la détection se trompe d'octave,
+  on peut donner un BPM approximatif à l'ajout, ou utiliser ÷2 / ×2.
 - **Métronome synchronisé sur la vidéo** : les clics sont programmés depuis la position de la vidéo,
   donc pause, retour en arrière, saut et changement de vitesse restent calés.
-- Réglages retenus pour chaque morceau : BPM, ÷2 / ×2, temps par mesure, place de l'accent, décalage en ms.
+- Réglages retenus pour chaque morceau : mode (suivi / tempo fixe), ÷2 / ×2, temps par mesure, place de l'accent,
+  décalage en ms, corrections faites en tapant.
   Volume du clic et retour aux valeurs d'origine.
 - **Décompte avant lecture** (2, 3, 4, 6 ou 8 temps) : le métronome compte au tempo du morceau, avec un gros
   chiffre sur la vidéo, puis la vidéo démarre pile pour que son prochain temps tombe sur le clic suivant.
 - **Caler le métronome en tapant les temps** (touche <kbd>T</kbd>) : 4 appuis en commençant sur un « 1 »
   suffisent. Le décalage et la place de l'accent sont calculés (moyenne circulaire), avec la précision
   obtenue et un conseil si tu tapes deux fois trop vite ou trop lentement.
-- Corrections fines : **½ temps** (clics sur les « et »), **±10 ms**, **accent → temps suivant**, et une aide
-  intégrée qui explique quoi faire dans chaque cas.
+  En mode suivi, la correction ne vaut **qu'à partir de l'endroit où tu as tapé** : un passage décalé se répare
+  sans abîmer le reste (bouton *Annuler les corrections* pour revenir en arrière).
+- Corrections fines : **½ temps** (clics sur les « et »), **±10 ms**, **accent → temps suivant**,
+  **Refaire l'analyse**, et une aide intégrée qui explique quoi faire dans chaque cas.
 - Liste des morceaux, suppression d'un morceau et de sa vidéo.
 
 ---
@@ -248,18 +253,23 @@ Navigateur conseillé : Chrome ou Edge (Firefox fonctionne aussi).
 
 - **Serveur** (`serveur.py`) : petit serveur HTTP Python, avec la bibliothèque standard uniquement.
   - Il sert la page et les vidéos, avec les requêtes *Range* pour pouvoir se déplacer dedans.
-  - Il expose une API JSON : `/api/songs`, `/api/add`, `/api/job/<id>`, `/api/songs/<id>/key`.
+  - Il expose une API JSON : `/api/songs`, `/api/add`, `/api/job/<id>`, `/api/songs/<id>/key`,
+    `/api/songs/<id>/rythme` (refaire l'analyse des temps).
   - Il n'écoute que sur `127.0.0.1`.
 - **Modules** (`modules.py`) : la page 🧩 Modules lit `modules/catalog.json`, puis télécharge les fichiers
   d'un module (depuis le dossier `modules/` s'il est là, sinon depuis GitHub) dans `installed/<id>/`.
   - Un module peut ajouter un **encart** sous la vidéo (chargé à la volée par `web/vm.js`),
     une **page** dans le menu, et des **routes serveur** (`server.py`, branchées sans redémarrage).
   - Les dépendances sont installées automatiquement (le Backing track utilise le manche du module Tonalité).
-- **Tempo** (`ajouter.py`) :
-  - l'audio est décodé par `ffmpeg` en mono 11 kHz, puis découpé en trames de 10 ms dont on mesure l'énergie ;
-  - une autocorrélation, pondérée par une gaussienne en log autour de 110 BPM, donne le tempo de départ ;
-  - un affinage par « peigne » et une recherche de phase donnent le BPM précis et le premier temps ;
-  - une vérification section par section repère les passages qui sortent de la grille.
+- **Temps** (`rythme.py`, appelé par `ajouter.py`) :
+  - `ffmpeg` découpe le son en 3 bandes (grave, médium, aigu), mesurées toutes les 10 ms ; on garde les
+    hausses brusques d'énergie (attaques) ;
+  - tempo local : autocorrélation sur des fenêtres de 8 s, puis chemin le plus probable d'une fenêtre à l'autre
+    (Viterbi) : le tempo peut évoluer, mais pas sauter au hasard ;
+  - chaque temps : programmation dynamique (méthode d'Ellis) qui pose les temps sur les attaques en gardant
+    un écart proche de la période locale ; le « 1 » est placé là où la grosse caisse frappe le plus ;
+  - mesuré sur de vrais morceaux contre les coups de la batterie séparée : écart médian ≈ 0 ms ;
+  - `web/grille.js` transforme cette liste de temps en grille pour toutes les pages (Morceaux, Boucle, Me filmer).
 - **Métronome** : Web Audio. Les clics sont programmés ~120 ms à l'avance à partir de `video.currentTime`,
   et annulés à chaque saut ou changement de vitesse.
 - **Tonalité** : décodage dans le navigateur (`OfflineAudioContext`), FFT, chromagramme corrigé de l'accordage,
@@ -300,7 +310,9 @@ Un module est un dossier `modules/<id>/` avec un `module.json` et ses fichiers :
 | `plateforme.py` | ce qui dépend du système : dossiers, outils (ffmpeg, yt-dlp, deno) téléchargés au besoin, navigateur |
 | `app.py` | point d'entrée de l'application Windows / Mac (petite fenêtre, journal) |
 | `.github/workflows/application.yml`, `outils-build/essai.py` | fabrication de l'app Windows / Mac par GitHub, et son essai |
-| `ajouter.py` | téléchargement (yt-dlp) et détection du tempo et du premier temps |
+| `ajouter.py` | téléchargement (yt-dlp) et analyse d'un morceau |
+| `rythme.py` | suivi des temps (chaque temps du morceau, tempo local, « 1 » de la mesure) |
+| `web/grille.js` | grille des temps commune aux pages (suivi ou tempo fixe, corrections) |
 | `modules.py` | gestionnaire de modules (catalogue, téléchargement, activation, routes) |
 | `taches.py` | tâches longues suivies par la page |
 | `lancer.sh` | démarre le serveur s'il ne tourne pas et ouvre la page (utilisé par le raccourci) |

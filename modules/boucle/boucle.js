@@ -24,11 +24,24 @@ const duration = () => (isFinite(v.duration) && v.duration) || song?.duration ||
 const valid = () => st && st.a != null && st.b != null && st.b - st.a >= 0.2;
 
 // ------------------------------------------------------------ mesures
-function measureLen() { return cfg ? cfg.meter * 60 / cfg.bpm : null; }
+// grille des temps de la page (base 2.2+ : elle suit chaque temps du morceau) ; sinon tempo fixe
+const grid = () => window.vmGrid?.() || null;
+function measureLen(t = v.currentTime) {
+  const G = grid();
+  if (G) { const k = G.measureAt(t); return G.measureStart(k + 1) - G.measureStart(k); }
+  return cfg ? cfg.meter * 60 / cfg.bpm : null;
+}
 function measureStart(k) {            // début de la mesure n° k (accent compris)
+  const G = grid();
+  if (G) return G.measureStart(k);
   return cfg.offset / 1000 + (cfg.accent + k * cfg.meter) * 60 / cfg.bpm;
 }
 function snapNear(t) {              // barre de mesure la plus proche
+  const G = grid();
+  if (G) {
+    const x = (G.beatIndexAt(t) - G.accent) / G.meter;
+    return Math.max(0, Math.min(duration() || Infinity, G.measureStart(Math.round(x))));
+  }
   const L = measureLen(); if (!L) return t;
   const k = Math.round((t - measureStart(0)) / L);
   return Math.max(0, Math.min(duration() || Infinity, measureStart(k)));
@@ -41,11 +54,13 @@ function setPoint(which, t) {
   st[which] = Math.round(t * 1000) / 1000;
   if (st.a != null && st.b != null && st.b < st.a) [st.a, st.b] = [st.b, st.a];
   if (g.snap && cfg && st.a != null && st.b != null && st.b - st.a < 0.2)   // même barre : 1 mesure
-    st.b = Math.round((st.a + measureLen()) * 1000) / 1000;
+    st.b = Math.round((st.a + measureLen(st.a + 0.05)) * 1000) / 1000;
   if (which === "b" && st.a != null) st.on = true;
   laps = 0; saveS(); render();
 }
 function measuresIn() {
+  const G = grid();
+  if (G && valid()) return (G.beatIndexAt(st.b) - G.beatIndexAt(st.a)) / G.meter;
   const L = measureLen();
   return valid() && L ? (st.b - st.a) / L : null;
 }
@@ -121,7 +136,8 @@ function render() {
 
   el("lpRate").value = g.rate;
   el("lpRateVal").textContent = `${g.rate} %`;
-  el("lpBpm").textContent = cfg ? `≈ ${(cfg.bpm * g.rate / 100).toFixed(0)} BPM` : "";
+  const bpmHere = grid() ? grid().bpmAt(valid() ? (st.a + st.b) / 2 : v.currentTime) : cfg?.bpm;
+  el("lpBpm").textContent = bpmHere ? `≈ ${(bpmHere * g.rate / 100).toFixed(0)} BPM` : "";
   const tr = g.trainer;
   el("lpTr").checked = tr.on;
   el("lpTrStart").value = tr.start; el("lpTrStep").value = tr.step;

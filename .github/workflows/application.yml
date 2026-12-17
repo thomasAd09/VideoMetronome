@@ -9,7 +9,7 @@ on:
   push:
     branches: ["**"]
     tags: ["v*"]          # (pour les étiquettes, GitHub ignore le filtre paths)
-    paths: ["app.py", "plateforme.py", "serveur.py", ".github/workflows/application.yml", "outils-build/**"]
+    paths: ["app.py", "plateforme.py", "serveur.py", "ajouter.py", "rythme.py", ".github/workflows/application.yml", "outils-build/**"]
 
 jobs:
   fabriquer:

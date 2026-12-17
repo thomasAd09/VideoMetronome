@@ -2,20 +2,19 @@
 """Ajoute un morceau YouTube au lecteur vidéo + métronome.
 
 Usage : python3 ajouter.py <lien YouTube> [--bpm 120]
-Télécharge la vidéo dans songs/, détecte le tempo et le premier temps,
+Télécharge la vidéo dans songs/, repère chaque temps (rythme.py),
 puis met à jour songs/songs.json (lu par la page via serveur.py).
 Sans dépendance : il faut seulement yt-dlp et ffmpeg.
 """
-import argparse, array, json, math, os, re, subprocess, sys, threading
+import argparse, json, os, re, subprocess, sys, threading
 
 import plateforme
+import rythme
 
 SONGS_DIR = os.path.join(plateforme.DATA, "songs")
 SONGS_JSON = os.path.join(SONGS_DIR, "songs.json")
 _lock = threading.Lock()
 
-SR, HOP = 11025, 110
-FPS = SR / HOP  # ~100 trames/s
 
 
 class AddError(Exception):
@@ -90,86 +89,73 @@ def download(url, log=print):
     return vid, title, out
 
 
-def onset_envelope(path):
-    raw = _run([plateforme.cmd("ffmpeg"), "-v", "error", "-i", path, "-ac", "1", "-ar", str(SR),
-                "-f", "s16le", "-"], "La lecture de l'audio")
-    s = array.array("h"); s.frombytes(raw[: len(raw) // 2 * 2])
-    e = [math.log1p(sum(x * x for x in s[i:i + HOP]) / HOP) for i in range(0, len(s) - HOP, HOP)]
-    return [0.0] + [max(0.0, e[i] - e[i - 1]) for i in range(1, len(e))]
+def drums_path(vid):
+    """Batterie séparée par l'IA (module Pistes), si elle existe : le suivi des temps y est bien plus sûr."""
+    p = os.path.join(plateforme.DATA, "stems", vid, "drums.m4a")
+    return p if os.path.isfile(p) else None
 
 
-def coarse_bpm(env, lo=50, hi=220, center=110.0):
-    m = sum(env) / len(env)
-    c = [x - m for x in env]
-    n = len(c)
-    best = None
-    for lag in range(int(FPS * 60 / hi), int(FPS * 60 / lo) + 1):
-        ac = sum(c[i] * c[i + lag] for i in range(n - lag)) / (n - lag)
-        bpm = 60 * FPS / lag
-        # préférence douce pour les tempos courants (évite le double / la moitié)
-        w = math.exp(-0.5 * (math.log2(bpm / center)) ** 2)
-        if best is None or ac * w > best[0]:
-            best = (ac * w, bpm)
-    return best[1]
-
-
-def make_scorer(env):
-    n = len(env)
-
-    def at(t):
-        i = t * FPS - 0.5; j = int(i)  # trame centrée
-        return env[j] + (i - j) * (env[j + 1] - env[j]) if 0 <= j < n - 1 else 0.0
-
-    def score(bpm, phase, t0=0.0, t1=None):
-        per = 60 / bpm; t1 = n / FPS if t1 is None else t1
-        t = phase + math.ceil((t0 - phase) / per) * per
-        tot = cnt = 0
-        while t < t1:
-            tot += at(t); cnt += 1; t += per
-        return tot / max(cnt, 1)
-
-    def best_phase(bpm, t0=0.0, t1=None, steps=100):
-        per = 60 / bpm
-        return max((score(bpm, k * per / steps, t0, t1), k * per / steps) for k in range(steps))
-
-    return best_phase
-
-
-def analyse(path, forced_bpm=None, log=print):
-    log("Analyse du rythme…")
-    env = onset_envelope(path)
-    if len(env) < FPS * 5:
+def analyse(path, forced_bpm=None, log=print, drums=None):
+    """Suit chaque temps du morceau (voir rythme.py). Renvoie les champs à ranger dans songs.json."""
+    log("Analyse du rythme" + (" (sur la batterie séparée)…" if drums else "…"))
+    try:
+        r = rythme.analyse(drums or path, plateforme.cmd("ffmpeg"), forced_bpm)
+    except OSError:
+        raise _missing([plateforme.cmd("ffmpeg")])
+    except ValueError:
         raise AddError("Morceau trop court pour trouver un tempo.")
-    dur = len(env) / FPS
-    best_phase = make_scorer(env)
-    approx = forced_bpm or coarse_bpm(env)
-    # affinage du tempo autour de l'estimation (±1,5 BPM, pas de 0,02)
-    cands = []
-    for k in range(-75, 76):
-        bpm = approx + k * 0.02
-        sc, ph = best_phase(bpm)
-        cands.append((sc, bpm, ph))
-    _, bpm, phase = max(cands)
-    _, phase = best_phase(bpm, steps=400)
-    per = 60 / bpm
-    # passages où les temps ne tombent plus sur la grille
-    notes = []
-    nsec = max(3, min(10, int(dur // 25)))
-    for k in range(nsec):
-        t0, t1 = dur * k / nsec, dur * (k + 1) / nsec
-        _, p = best_phase(bpm, t0, t1)
-        d = ((p - phase + per / 2) % per) - per / 2
-        if abs(d) > 0.06:
-            notes.append({"from": round(t0), "to": round(t1), "shift_ms": round(d * 1000)})
-    return round(bpm, 2), round(phase * 1000), round(dur), notes
+    except RuntimeError as e:
+        raise AddError(str(e))
+    beats = r["beats"]
+    return {"bpm": r["bpm"], "offset": beats[0] if beats else 0, "duration": r["duration"],
+            "beats": beats, "downbeat": r["downbeat"], "rythme": "batterie" if drums else "mix",
+            "tempos": tempo_sections(beats), "notes": []}
+
+
+def tempo_sections(beats, step=20000):
+    """Tempo médian par tranche de 20 s (pour montrer à l'utilisateur si le morceau accélère)."""
+    out = []
+    if len(beats) < 4:
+        return out
+    t = beats[0]
+    while t < beats[-1]:
+        g = sorted(b - a for a, b in zip(beats, beats[1:]) if t <= a < t + step)
+        if len(g) >= 12:          # tranche trop courte (fin du morceau) : pas fiable
+            out.append([round(t / 1000), round(60000 / g[len(g) // 2], 1)])
+        t += step
+    return out
+
+
+def reanalyse(vid, log=print):
+    """Refait le suivi des temps d'un morceau déjà ajouté (sur la batterie séparée si elle existe)."""
+    path = os.path.join(SONGS_DIR, vid + ".mp4")
+    if not os.path.isfile(path):
+        raise AddError("Vidéo introuvable.")
+    fields = analyse(path, log=log, drums=drums_path(vid))
+    with _lock:
+        songs = load_songs()
+        for s in songs:
+            if s["id"] == vid:
+                s.update(fields)
+                save_songs(songs)
+                return s
+    raise AddError("Morceau inconnu.")
+
+
+def upgrade_all(log=lambda m: None):
+    """Morceaux ajoutés avant le suivi des temps : on les analyse une fois, en arrière-plan."""
+    for s in load_songs():
+        if "beats" not in s:
+            try:
+                reanalyse(s["id"], log)
+            except Exception as e:          # un morceau illisible ne doit pas bloquer les autres
+                log(f"{s['id']} : {e}")
 
 
 def add_song(url, forced_bpm=None, log=print):
     """Télécharge, analyse et enregistre un morceau. Renvoie son entrée."""
     vid, title, path = download(url, log)
-    bpm, offset, dur, notes = analyse(path, forced_bpm, log)
-    song = {"id": vid, "title": title, "file": f"songs/{vid}.mp4",
-            "bpm": bpm, "offset": offset, "duration": dur, "notes": notes}
+    song = {"id": vid, "title": title, "file": f"songs/{vid}.mp4", **analyse(path, forced_bpm, log)}
     with _lock:
         songs = [s for s in load_songs() if s["id"] != vid]
         songs.append(song)
@@ -245,9 +231,8 @@ def main():
         s = add_song(a.url, a.bpm)
     except AddError as e:
         sys.exit(str(e))
-    print(f"\n{s['title']}\n  BPM : {s['bpm']}   premier temps : {s['offset']} ms")
-    for n in s["notes"]:
-        print(f"  ⚠ {n['from']}-{n['to']} s : temps décalés de {n['shift_ms']:+d} ms par rapport à la grille")
+    print(f"\n{s['title']}\n  BPM : {s['bpm']}   premier temps : {s['offset']} ms   {len(s['beats'])} temps")
+    print("  tempo : " + "  ".join(f"{t // 60}:{t % 60:02d} {b}" for t, b in s["tempos"]))
     print("\nAjouté. Recharge la page pour le voir.")
 
 
