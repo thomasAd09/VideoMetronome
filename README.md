@@ -237,6 +237,7 @@ Navigateur conseillé : Chrome ou Edge (Firefox fonctionne aussi).
 | Morceaux | <kbd>Espace</kbd> | lecture / pause (annule le décompte) |
 | | <kbd>M</kbd> | métronome on / off |
 | | <kbd>T</kbd> | taper les temps pour caler le métronome |
+| | <kbd>1</kbd> | marquer le « 1 » (début de mesure) là où tu en es |
 | | <kbd>←</kbd> <kbd>→</kbd> | ±5 s |
 | | <kbd>A</kbd> <kbd>B</kbd> <kbd>L</kbd> | début de boucle, fin de boucle, boucle on / off (module Boucle) |
 | | <kbd>-</kbd> <kbd>+</kbd> | vitesse ±5 % (module Boucle) |
