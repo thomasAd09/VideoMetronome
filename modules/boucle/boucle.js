@@ -28,7 +28,7 @@ const valid = () => st && st.a != null && st.b != null && st.b - st.a >= 0.2;
 const grid = () => window.vmGrid?.() || null;
 function measureLen(t = v.currentTime) {
   const G = grid();
-  if (G) { const k = G.measureAt(t); return G.measureStart(k + 1) - G.measureStart(k); }
+  if (G?.barStart) return G.barStart(t, 1) - G.barStart(t);
   return cfg ? cfg.meter * 60 / cfg.bpm : null;
 }
 function measureStart(k) {            // début de la mesure n° k (accent compris)
@@ -38,10 +38,7 @@ function measureStart(k) {            // début de la mesure n° k (accent compr
 }
 function snapNear(t) {              // barre de mesure la plus proche
   const G = grid();
-  if (G) {
-    const x = (G.beatIndexAt(t) - G.accent) / G.meter;
-    return Math.max(0, Math.min(duration() || Infinity, G.measureStart(Math.round(x))));
-  }
+  if (G?.barNear) return Math.max(0, Math.min(duration() || Infinity, G.barNear(t)));
   const L = measureLen(); if (!L) return t;
   const k = Math.round((t - measureStart(0)) / L);
   return Math.max(0, Math.min(duration() || Infinity, measureStart(k)));

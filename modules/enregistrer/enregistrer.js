@@ -297,7 +297,8 @@ function songGrid(s) {
               ...JSON.parse(localStorage.getItem("metronome-video-song-" + s.id) || "{}") };
   const per = 60 / c.bpm, off = c.offset / 1000;
   return { meter: c.meter, accent: c.accent, beatTime: i => off + i * per, beatIndexAt: t => (t - off) / per,
-           bpmAt: () => c.bpm, isAccent: i => ((i - c.accent) % c.meter + c.meter) % c.meter === 0 };
+           bpmAt: () => c.bpm, rank: i => ((i - c.accent) % c.meter + c.meter) % c.meter,
+           isAccent: i => ((i - c.accent) % c.meter + c.meter) % c.meter === 0 };
 }
 function ensureMetroNodes() {
   if (metroNodes || !ctx) return;
@@ -384,7 +385,7 @@ function startPlaying(pos) {
     const i0 = Math.ceil(g.beatIndexAt(pos) - 1e-6);             // 1er temps du morceau joué
     const firstBt = g.beatTime(i0 - n);                           // 1er clic du décompte (temps du morceau)
     for (let i = i0 - n; i < i0; i++) {
-      const at = T0 + (g.beatTime(i) - firstBt), k = ((i - g.accent) % g.meter + g.meter) % g.meter;
+      const at = T0 + (g.beatTime(i) - firstBt), k = g.rank ? g.rank(i) : ((i - g.accent) % g.meter + g.meter) % g.meter;
       mClick(at, k === 0); showBeat(k + 1, at);
     }
     countMsg();

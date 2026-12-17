@@ -62,6 +62,9 @@ Sous **licence [MIT](LICENSE)** : libre à chacun de l'utiliser, le modifier et 
   obtenue et un conseil si tu tapes deux fois trop vite ou trop lentement.
   En mode suivi, la correction ne vaut **qu'à partir de l'endroit où tu as tapé** : un passage décalé se répare
   sans abîmer le reste (bouton *Annuler les corrections* pour revenir en arrière).
+- **Marquer le « 1 »** (bouton ou touche <kbd>1</kbd>) : appuie pile sur un début de mesure, en écoutant
+  ou vidéo en pause dessus ; le temps le plus proche devient le « 1 » (clic aigu). La première marque vaut pour
+  tout le morceau, les suivantes à partir d'elles (pour une mesure plus courte ou plus longue en cours de route).
 - Corrections fines : **½ temps** (clics sur les « et »), **±10 ms**, **accent → temps suivant**,
   **Refaire l'analyse**, et une aide intégrée qui explique quoi faire dans chaque cas.
 - Liste des morceaux, suppression d'un morceau et de sa vidéo.

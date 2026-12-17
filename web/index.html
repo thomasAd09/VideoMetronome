@@ -53,6 +53,7 @@
         <option value="suivi">Suivre chaque temps (auto)</option>
         <option value="fixe">Tempo fixe</option>
       </select></label>
+    <button id="markOne" title="Appuie pile sur un « 1 » (début de mesure), pendant la lecture ou vidéo en pause dessus. La 1re fois : pour tout le morceau ; ensuite : à partir de là (mesure en plus ou en moins).">Marquer le « 1 » (touche 1)</button>
     <button id="tapSync" title="Pendant la lecture, tape sur chaque temps (touche T), en commençant sur un « 1 »">Taper les temps (T)</button>
     <span id="tapStatus" class="hint"></span>
     <span class="sep"></span>
@@ -72,6 +73,10 @@
     <ol>
       <li>Par défaut, le métronome <b>suit chaque temps</b> repéré dans le morceau : il accélère et ralentit avec le groupe.
         Si le morceau a ses pistes séparées par l'IA, l'analyse se fait sur la batterie seule, c'est encore plus sûr.</li>
+      <li><b>Le « 1 » n'est pas au bon endroit</b> (le clic aigu ne tombe pas sur le début de la mesure) :
+        appuie sur <b>Marquer le « 1 »</b> (ou la touche <kbd>1</kbd>) pile sur un « 1 », en écoutant ou vidéo en pause dessus.
+        La première fois, ça vaut pour tout le morceau ; si plus loin le « 1 » se décale (une mesure plus courte),
+        marque-le de nouveau là : ça vaut à partir de là.</li>
       <li><b>Le plus simple :</b> lance la vidéo et appuie sur <kbd>T</kbd> en rythme sur 4 à 8 temps,
         <b>en commençant sur un « 1 »</b> (le début d'une mesure, souvent là où tombe la grosse caisse ou un changement d'accord).
         Le métronome se cale sur tes appuis : le moment des clics <i>et</i> la place de l'accent.
@@ -86,7 +91,7 @@
   </details>
   <p class="hint" id="keysHint">
     Le clic suit la position de la vidéo : pause, retour en arrière et changement de vitesse restent synchronisés.
-    <kbd>Espace</kbd> lecture/pause · <kbd>M</kbd> métronome on/off · <kbd>T</kbd> taper les temps · <kbd>←</kbd>/<kbd>→</kbd> ±5 s ·
+    <kbd>Espace</kbd> lecture/pause · <kbd>M</kbd> métronome on/off · <kbd>T</kbd> taper les temps · <kbd>1</kbd> marquer le « 1 » · <kbd>←</kbd>/<kbd>→</kbd> ±5 s ·
     Les modules ajoutent leurs propres touches (indiquées dans leurs encarts).
     Si le clic semble en retard sur ton casque Bluetooth, mets un décalage négatif.
   </p>
@@ -103,7 +108,7 @@ const v = $("v");
 
 // global settings (volume, on/off) + per-song settings (grille : voir grille.js)
 const GKEY = "metronome-video-global", SKEY = VMGrille.KEY;
-const GRID_KEYS = ["mode", "bpm", "offset", "meter", "accent", "shift", "mult", "par", "fixes", "accentS"];
+const GRID_KEYS = ["mode", "bpm", "offset", "meter", "accent", "shift", "mult", "par", "fixes", "accentS", "marks"];
 const global = { vol: 0.6, on: true, countIn: 0, ...JSON.parse(localStorage.getItem(GKEY) || "{}") };
 let song = null, DEFAULTS = null, cfg = null, G = null;   // G : grille des temps (grille.js)
 window.vmGrid = () => G;                                  // pour les modules (Boucle…)
@@ -210,7 +215,7 @@ function buildDots() {
   }
 }
 function flash(i) {
-  const k = ((i - cfg.accent) % cfg.meter + cfg.meter) % cfg.meter;
+  const k = G.rank(i);
   const d = dots[k]; if (!d) return;
   d.classList.add("on"); d.classList.toggle("accent", k === 0);
   setTimeout(() => d.classList.remove("on"), 110);
@@ -224,7 +229,7 @@ function render() {
   $("bpm").readOnly = suivi;
   $("bpm").title = suivi ? "Tempo à cet endroit du morceau (il suit le groupe). Pour le régler à la main : « Tempo fixe »." : "";
   $("offset").value = suivi ? cfg.shift : cfg.offset; $("meter").value = cfg.meter;
-  $("undoFix").hidden = !(suivi && cfg.fixes?.length);
+  $("undoFix").hidden = !(suivi && (cfg.fixes?.length || cfg.marks?.length));
   $("notes").textContent = describe();
   $("vol").value = cfg.vol;
   $("countIn").value = String(cfg.countIn || 0);
@@ -249,7 +254,30 @@ $("gridMode").onchange = e => {
   }
   update("mode", e.target.value); e.target.blur();
 };
-$("undoFix").onclick = () => update("fixes", []);
+$("undoFix").onclick = () => { cfg.marks = []; update("fixes", []); };
+
+// « Marquer le 1 » : le temps le plus proche de l'appui devient le début d'une mesure
+function markOne(at = v.currentTime) {
+  if (!cfg) return;
+  const st = $("tapStatus");
+  const t = v.paused ? at : at - 0.05;                // on appuie souvent un poil en retard
+  const x = G.beatIndexAt(t), i = Math.round(x), bt = G.beatTime(i);
+  const fmt = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+  const off = Math.abs(x - i) > 0.3
+    ? " · ton appui tombe entre deux clics : si les clics sont sur les « et », essaie ½ temps" : "";
+  if (!suivi()) {
+    update("accent", ((i % cfg.meter) + cfg.meter) % cfg.meter);
+    st.textContent = `« 1 » marqué à ${fmt(bt)}.` + off;
+  } else {
+    const per = G.period(bt);
+    const near = (cfg.marks || []).filter(m => Math.abs(m - bt) > per * (cfg.meter - 0.5));   // remplace une marque toute proche
+    const first = !near.length;
+    update("marks", [...near, Math.round(bt * 1000) / 1000].sort((a, b) => a - b));
+    st.textContent = `« 1 » marqué à ${fmt(bt)}` + (first ? " (pour tout le morceau)." : " (à partir d'ici).") + off;
+  }
+  flash(i);
+}
+$("markOne").onclick = e => { markOne(); e.currentTarget.blur(); };
 $("reanalyse").onclick = async e => {
   const b = e.currentTarget; b.disabled = true; v.pause();
   const st = $("tapStatus");
@@ -269,7 +297,16 @@ $("reanalyse").onclick = async e => {
 };
 $("meter").onchange  = e => update("meter", Math.max(1, parseInt(e.target.value) || 4));
 $("vol").oninput     = e => { cfg.vol = parseFloat(e.target.value); save(); };
-$("shift").onclick   = () => suivi() ? update("accentS", (G.accent + 1) % cfg.meter) : update("accent", (cfg.accent + 1) % cfg.meter);
+$("shift").onclick   = () => {
+  if (!suivi()) return update("accent", (cfg.accent + 1) % cfg.meter);
+  if (!cfg.marks?.length) return update("accentS", (G.accent + 1) % cfg.meter);
+  // avec des « 1 » marqués : on décale celui qui s'applique ici d'un temps
+  const t = v.currentTime, ms = [...cfg.marks].sort((a, b) => a - b);
+  let k = 0; ms.forEach((m, j) => { if (m <= t + 0.05) k = j; });
+  const i = Math.round(G.beatIndexAt(ms[k]));
+  ms[k] = Math.round(G.beatTime(i + 1) * 1000) / 1000;
+  update("marks", ms);
+};
 $("toggle").onclick  = () => { ensureCtx(); update("on", !cfg.on); };
 $("reset").onclick   = () => { cfg = { ...DEFAULTS, vol: cfg.vol, on: cfg.on, countIn: cfg.countIn }; resetClicks(); save(); render(); };
 $("countIn").onchange = e => { cfg.countIn = +e.target.value; save(); e.target.blur(); };
@@ -289,11 +326,11 @@ document.querySelectorAll("[data-nudge]").forEach(b =>
 $("half").onclick    = () => {
   if (!suivi()) return update("bpm", Math.round(cfg.bpm * 50) / 100);
   if (cfg.mult === 0.5 && cfg.par === 0) return update("par", 1);   // 2e appui : l'autre moitié des temps
-  cfg.par = 0; cfg.fixes = []; cfg.accentS = null; update("mult", cfg.mult === 2 ? 1 : 0.5);
+  cfg.par = 0; cfg.fixes = []; cfg.marks = []; cfg.accentS = null; update("mult", cfg.mult === 2 ? 1 : 0.5);
 };
 $("double").onclick  = () => {
   if (!suivi()) return update("bpm", Math.round(cfg.bpm * 200) / 100);
-  cfg.par = 0; cfg.fixes = []; cfg.accentS = null; update("mult", cfg.mult === 0.5 ? 1 : 2);
+  cfg.par = 0; cfg.fixes = []; cfg.marks = []; cfg.accentS = null; update("mult", cfg.mult === 0.5 ? 1 : 2);
 };
 $("song").onchange   = e => { v.pause(); loadSong(e.target.value); e.target.blur(); };
 v.addEventListener("play", () => {
@@ -314,6 +351,7 @@ document.addEventListener("keydown", e => {
   }
   if (!cfg) return;
   else if (e.key === "t" || e.key === "T") tapBeat();
+  else if (e.code === "Digit1" || e.code === "Numpad1" || e.key === "1" || e.key === "&") { e.preventDefault(); markOne(); }
   else if (e.key === "m" || e.key === "M") { ensureCtx(); update("on", !cfg.on); }
   else if (e.key === "ArrowLeft")  { v.currentTime = Math.max(0, v.currentTime - 5); }
   else if (e.key === "ArrowRight") { v.currentTime += 5; }
@@ -401,8 +439,10 @@ function tapFix(st) {
   if (Math.abs(d) * per > 0.015) fixes.push({ at: taps[0] - per / 2, d });
   // le 1er appui devient le « 1 »
   const g2 = VMGrille.make(song, { ...cfg, fixes });
-  const idx = Math.round(g2.beatIndexAt(taps[0]));
-  cfg.fixes = fixes; cfg.accentS = ((idx % cfg.meter) + cfg.meter) % cfg.meter;
+  const idx = Math.round(g2.beatIndexAt(taps[0])), bt = g2.beatTime(idx);
+  if (!tapSeries.marks) tapSeries.marks = [...(cfg.marks || [])];
+  const marks = tapSeries.marks.filter(m => Math.abs(m - bt) > per * (cfg.meter - 0.5));
+  cfg.fixes = fixes; cfg.marks = [...marks, Math.round(bt * 1000) / 1000].sort((a, b) => a - b);
   resetClicks(); save(); render();
   const spread = Math.round(Math.sqrt(Math.max(0, -2 * Math.log(Math.max(R, 1e-6)))) * per / (2 * Math.PI) * 1000);
   const tapped = 60 * (taps.length - 1) / (taps.at(-1) - taps[0]), here = 60 / per;

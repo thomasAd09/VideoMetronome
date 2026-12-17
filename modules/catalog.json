@@ -16,13 +16,13 @@
   "id": "boucle",
   "name": "Boucle A–B & ralenti",
   "icon": "🔁",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "order": 20,
   "description": "Boucle calée sur les mesures, boucles enregistrées par morceau, vitesse de 25 à 150 % sans changer la hauteur, accélération progressive. Touches A, B, L, - et +.",
   "requires": [],
   "page": false,
   "panel": true,
-  "size": 13954
+  "size": 13852
  },
  {
   "id": "tonalite",
@@ -66,12 +66,12 @@
   "id": "enregistrer",
   "name": "Me filmer",
   "icon": "🎥",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "order": 60,
   "description": "Se filmer à la webcam en jouant (seul ou sur un morceau), puis garder les bons passages : blancs enlevés automatiquement, coupes, export MP4 dans Vidéos\\Guitare.",
   "requires": [],
   "page": true,
   "panel": false,
-  "size": 79687
+  "size": 79778
  }
 ]
